@@ -1,0 +1,21 @@
+Web-Based Secure Password Manager
+Checkpoint 3, near-final state (Week 12) 
+
+Deliverables. Feature-complete application, security test evidence, and a draft of the 
+report. 
+
+• SQL injection prevented via prepared and parameterized statements throughout, 
+verified with injection test payloads. 
+
+• XSS defences in place. 
+
+• Per-user access control enforced on every operation, verified by attempting to read 
+another user's vault entry. 
+
+• Secure error handling and structured logging. 
+
+• Security test cases with results, including the attack vectors attempted and how each 
+was mitigated. 
+
+• Draft report covering the Introduction, Implementation, Security Analysis and 
+Conclusion, as described in Section 1.3 in project pdf.

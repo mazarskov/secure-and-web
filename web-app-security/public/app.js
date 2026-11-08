@@ -1,5 +1,6 @@
 import { MASTER_PASSWORD_MIN_CHARACTERS, MASTER_PASSWORD_MAX_BYTES, EMAIL_MAX_CHARACTERS } from './settings.mjs';
 import { createKdfMetadata, deriveSecrets, createRegistrationPayload } from './crypto.mjs';
+import { getPreAuthCsrfToken } from './csrf.mjs';
 
 const form = document.querySelector('#derivation-form');
 const passwordInput = document.querySelector('#master-password');
@@ -62,9 +63,10 @@ registrationForm.addEventListener('submit', async (event) => {
 		try {
 				if (validationError) throw new Error(validationError);
 				payload = await createRegistrationPayload(document.querySelector('#registration-email').value, password);
+				const csrfToken = await getPreAuthCsrfToken();
 				const response = await fetch('/api/auth/register', {
 						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
+						headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
 						body: JSON.stringify(payload),
 				});
 				const result = await response.json();

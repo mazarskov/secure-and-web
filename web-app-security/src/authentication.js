@@ -10,7 +10,7 @@ const { server: settings, protocol: { KDF_PARAMETERS } } = require('../config');
 const dummyVerifier = argon2.hash(Buffer.alloc(32), { type: argon2.argon2id, ...settings.AUTH_HASH_OPTIONS })
 		.then(value => ({ value }), error => ({ error }));
 
-function createAuthenticationRouter(db, sessions) {
+function createAuthenticationRouter(db, sessions, preAuth) {
 		const router = express.Router();
 		const decoyKey = randomBytes(32);
 		let activeVerifications = 0;
@@ -37,7 +37,7 @@ function createAuthenticationRouter(db, sessions) {
 				res.json({ kdfSalt: salt.toString('base64'), kdfParameters: stored ? JSON.parse(stored.kdf_parameters) : KDF_PARAMETERS });
 		});
 
-		router.post('/login', limiter(settings.LOGIN_ATTEMPTS), sameOriginJson, express.json({ limit: settings.AUTH_BODY_LIMIT_BYTES }), async (req, res, next) => {
+		router.post('/login', limiter(settings.LOGIN_ATTEMPTS), sameOriginJson, preAuth.requireToken, express.json({ limit: settings.AUTH_BODY_LIMIT_BYTES }), async (req, res, next) => {
 				let email;
 				let secret;
 				try {
@@ -67,7 +67,9 @@ function createAuthenticationRouter(db, sessions) {
 						if (!current || current.id !== user.id || current.auth_verifier !== user.auth_verifier) {
 								return res.status(401).json({ error: 'Invalid email or master password.' });
 						}
-						res.json(sessions.issue(req, res, user));
+						const result = sessions.issue(req, res, user);
+						preAuth.consume(req, res);
+						res.json(result);
 				} catch (error) {
 						next(error);
 				} finally {

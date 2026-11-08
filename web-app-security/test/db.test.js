@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { openDatabase } = require('../src/db');
+const { openDatabase, getStorage } = require('../src/db');
 
 let directory;
 let filename;
@@ -30,14 +30,14 @@ function addVaultKey(userId = 'user-1', salt = Buffer.alloc(16), parameters = '{
 				INSERT INTO vault_keys
 				(user_id, kdf_salt, kdf_parameters, wrapped_dek, wrapping_nonce, crypto_version)
 				VALUES (?, ?, ?, ?, ?, ?)
-		`).run(userId, salt, parameters, Buffer.alloc(48), Buffer.alloc(12), 1);
+		`).run(userId, salt, parameters, getStorage(db).sealVaultKey(userId, Buffer.alloc(48), Buffer.alloc(12)), Buffer.alloc(12), 1);
 }
 
 function addItem(userId = 'user-1', nonce = Buffer.alloc(12)) {
 		db.prepare(`
 				INSERT INTO vault_items (id, user_id, ciphertext, nonce, crypto_version)
 				VALUES (?, ?, ?, ?, ?)
-		`).run('item-1', userId, Buffer.alloc(32, 7), nonce, 1);
+		`).run('item-1', userId, getStorage(db).sealItem(userId, 'item-1', Buffer.alloc(32, 7), nonce), nonce, 1);
 }
 
 function addSession(userId = 'user-1', expiry = 2000) {
@@ -57,8 +57,8 @@ test('account, encrypted vault data, and session survive closing and reopening',
 		db = openDatabase(filename);
 
 		assert.equal(db.prepare('SELECT email FROM users').get().email, 'student@example.com');
-		assert.deepEqual(db.prepare('SELECT wrapped_dek FROM vault_keys').get().wrapped_dek, Buffer.alloc(48));
-		assert.deepEqual(db.prepare('SELECT ciphertext FROM vault_items').get().ciphertext, Buffer.alloc(32, 7));
+		assert.deepEqual(getStorage(db).openVaultKey(db.prepare('SELECT * FROM vault_keys').get()), Buffer.alloc(48));
+		assert.deepEqual(getStorage(db).openItem(db.prepare('SELECT * FROM vault_items').get()), Buffer.alloc(32, 7));
 		assert.equal(db.prepare('SELECT absolute_expiry FROM sessions').get().absolute_expiry, 2000);
 		assert.deepEqual(db.pragma('foreign_key_check'), []);
 });

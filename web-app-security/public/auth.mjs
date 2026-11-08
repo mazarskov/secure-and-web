@@ -2,6 +2,7 @@ import { EMAIL_MAX_CHARACTERS, VAULT_IDLE_MS } from './settings.mjs';
 import { createLoginPayload, unwrapVaultKey } from './crypto.mjs';
 import { createVaultState } from './vault-state.mjs';
 import { createEntriesUI } from './entries.mjs';
+import { getPreAuthCsrfToken } from './csrf.mjs';
 
 const form = document.querySelector('#login-form');
 const passwordInput = document.querySelector('#login-password');
@@ -101,8 +102,9 @@ form.addEventListener('submit', async (event) => {
 						return;
 				}
 				payload = await createLoginPayload(email, password, metadata);
+				const preAuthToken = await getPreAuthCsrfToken();
 				const response = await fetch('/api/auth/login', {
-						method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+						method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': preAuthToken }, body: JSON.stringify(payload),
 				});
 				const result = await response.json();
 				if (requestRevision !== revision) return;

@@ -1,4 +1,5 @@
 const express = require('express');
+const { getStorage } = require('./db');
 const argon2 = require('argon2');
 const { randomUUID } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
@@ -31,8 +32,9 @@ function validateRegistration(body) {
 		};
 }
 
-function createRegistrationRouter(db) {
+function createRegistrationRouter(db, preAuth) {
 		const router = express.Router();
+		const storage = getStorage(db);
 		let activeHashes = 0;
 		const insertUser = db.prepare('INSERT INTO users (id, email, auth_verifier) VALUES (?, ?, ?)');
 		const insertVaultKey = db.prepare(`
@@ -42,7 +44,7 @@ function createRegistrationRouter(db) {
 		`);
 		const saveAccount = db.transaction((id, data, verifier) => {
 				insertUser.run(id, data.email, verifier);
-				insertVaultKey.run(id, data.kdfSalt, data.kdfParameters, data.wrappedDek, data.wrappingNonce);
+				insertVaultKey.run(id, data.kdfSalt, data.kdfParameters, storage.sealVaultKey(id, data.wrappedDek, data.wrappingNonce), data.wrappingNonce);
 		});
 
 		router.post('/register', rateLimit({
@@ -51,7 +53,7 @@ function createRegistrationRouter(db) {
 				standardHeaders: 'draft-8',
 				legacyHeaders: false,
 				message: { error: 'Too many registration attempts. Try again later.' },
-		}), sameOriginJson, express.json({ limit: settings.AUTH_BODY_LIMIT_BYTES }), async (req, res, next) => {
+		}), sameOriginJson, preAuth.requireToken, express.json({ limit: settings.AUTH_BODY_LIMIT_BYTES }), async (req, res, next) => {
 				let data;
 				try {
 						data = validateRegistration(req.body);

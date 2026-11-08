@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const argon2 = require('argon2');
-const { openDatabase } = require('../src/db');
+const { openDatabase, getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
+const { preAuthHeaders } = require('../test-support/preauth');
 
 let db;
 let server;
@@ -42,10 +43,11 @@ function payload(email = 'student@example.com') {
 		};
 }
 
-function register(body, headers = {}) {
+async function register(body, headers = {}) {
+		const preAuth = await preAuthHeaders(origin);
 		return fetch(`${origin}/api/auth/register`, {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json', Origin: origin, ...headers },
+				headers: { 'Content-Type': 'application/json', Origin: origin, ...preAuth, ...headers },
 				body: typeof body === 'string' ? body : JSON.stringify(body),
 		});
 }
@@ -67,7 +69,8 @@ test('registration stores a verifiable hash and encrypted vault key, without iss
 		assert.notEqual(user.auth_verifier, request.authenticationSecret);
 		const key = db.prepare('SELECT * FROM vault_keys').get();
 		assert.equal(key.user_id, user.id);
-		assert.deepEqual(key.wrapped_dek, Buffer.from(request.wrappedDek, 'base64'));
+		assert.notDeepEqual(key.wrapped_dek, Buffer.from(request.wrappedDek, 'base64'));
+		assert.deepEqual(getStorage(db).openVaultKey(key), Buffer.from(request.wrappedDek, 'base64'));
 		assert.deepEqual(key.kdf_salt, Buffer.from(request.kdfSalt, 'base64'));
 		assert.deepEqual(key.wrapping_nonce, Buffer.from(request.wrappingNonce, 'base64'));
 		assert.deepEqual(JSON.parse(key.kdf_parameters), parameters);

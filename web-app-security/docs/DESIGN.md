@@ -1,6 +1,9 @@
 # Secure Password Manager — Design document
 
-This document describes the target design. HTTPS, SQLite storage, registration/login, sessions, vault unlocking/locking, and encrypted entry CRUD are implemented. See README.MD for current progress and run instructions.
+This document describes the target design. HTTPS, SQLite storage, registration/login, sessions, vault unlocking/locking, encrypted entry CRUD, independent server storage encryption, and enforced CSP are implemented. See README.MD for current progress and run instructions.
+
+Request formats and errors: [API.md](API.md). Configuration and data recovery:
+[OPERATIONS.md](OPERATIONS.md).
 
 ## 1. Scope and assets
 
@@ -19,15 +22,17 @@ flowchart TD
   end
   subgraph S[Application server TRUSTED]
     API[Authenticate, authorize, manage sessions]
+    STORE[Independent AES-256-GCM server storage layer]
+    API <--> STORE
   end
   subgraph D[Database TRUSTED]
     DB[(Password-derived auth verifier,\nencrypted DEK, ciphertext, metadata, sessions)]
   end
   B <-->|HTTPS: authentication secret, session cookie,\nciphertext| S
-  S <-->|restricted database connection; parameterized queries| D
+  STORE <-->|parameterized SQL; outer ciphertext| DB
 ```
 
-**Encryption boundary:** Credentials are encrypted/decrypted in the browser, *before* upload and *after* download. The server stores and returns ciphertext only. TLS encrypts browser–server traffic.
+**Encryption boundary:** Credentials are encrypted/decrypted in the browser, *before* upload and *after* download. The server encrypts browser ciphertext again for SQLite storage, then removes only that outer layer on reads. It never unwraps the user DEK or decrypts plaintext credentials. TLS encrypts browser–server traffic.
 
 **Limitations:** A compromised application server can deliver malicious JavaScript and capture secrets when a user unlocks their vault. A compromised device, browser extension, or XSS can also read unlocked contents. The database still reveals account IDs, item counts, sizes, and timestamps.
 
@@ -43,11 +48,17 @@ flowchart TD
 
 ## 4. Cryptographic design
 
+**Final architecture decision:** keep hybrid encryption. The browser protects
+credentials with the per-user DEK and wraps that DEK with the password-derived
+KEK. The server independently encrypts both the client ciphertext and the
+already-wrapped DEK with its private storage key. On reads it removes only this
+outer layer. No server-only conversion or key-location change is pending.
+
 1. **Registration:** The browser generates a unique random salt (at least 16 bytes), uses Argon2id(master password, salt, recorded parameters) to produce a 32-byte root key, and derives two distinct 32-byte values using HKDF-SHA-256 with separate context labels: `auth/v1` and `vault-wrap/v1`. The first is a password-equivalent **authentication secret**; the second is the key-encryption key (KEK). Neither the master password, root key, nor KEK is sent to the server.
 2. **Vault key:** The browser generates a random 32-byte data-encryption key (DEK) and encrypts/wraps it with the KEK using AES-256-GCM and a fresh 12-byte nonce. The backend stores only the encrypted DEK, nonce, KDF salt and parameters, and crypto format version.
 3. **Authentication:** The browser sends the authentication secret through HTTPS. The server stores an independently salted **Argon2id hash** of that secret for subsequent verification.
 4. **Vault records:** The browser encrypts each entire entry (title, URL, username, password, notes) using the DEK and AES-256-GCM with a fresh unique 12-byte nonce. Bind user ID, entry ID and crypto version using authenticated additional data (AAD); keep the same AAD on decryption. The API never receives plaintext entries.
-5. **Unlock:** The browser fetches KDF parameters and encrypted DEK, derives keys from the supplied master password, authenticates, then unwraps the DEK locally. Hold the DEK and plaintext records only in non-persistent browser memory while unlocked; clear application references at lock/logout.
+5. **Unlock:** After account login, the browser fetches the session owner's KDF parameters and encrypted DEK, derives the KEK from the supplied master password, and unwraps the DEK locally. Hold the DEK and plaintext records only in non-persistent browser memory while unlocked; clear application references at lock/logout. Unlock does not submit the master password or unwrapped DEK to the server.
 
 **Database storage:** `users(id, email, auth_verifier, created_at)`; `vault_keys(user_id, kdf_salt, kdf_parameters, wrapped_dek, wrapping_nonce, crypto_version)`; `vault_items(id, user_id, ciphertext, nonce, crypto_version, created_at, updated_at)`; `sessions(session_id_hash, user_id, created_at, last_activity_at, absolute_expiry)`.
 
@@ -79,7 +90,15 @@ host-only session cookie. SQLite tracks 15-minute idle and 8-hour absolute expir
 protected requests enforce both. `/api/auth/me` returns account data and a CSRF
 token derived with HMAC-SHA-256 (key: raw session ID, context: `csrf/v1`). Logout
 requires same-origin JSON plus that token and revokes the row and cookie.
-Login and registration require same-origin JSON before authentication. Public
+Login and registration require same-origin JSON and a pre-login CSRF token before
+body parsing or expensive authentication work. `GET /api/auth/csrf` creates or
+reuses a short-lived `__Host-preauth` cookie (Secure, HttpOnly, SameSite=Strict,
+Path=/, no Domain). The server stores its ID hash/deadline in a bounded in-memory
+registry and verifies an HMAC token using the separate `preauth-csrf/v1` context.
+Successful login deletes this temporary session and clears its cookie before
+returning the independent authenticated session/token. Registration and failed
+login retain it for retry; expiry or restart requires a fresh token. The browser
+fetches a token before each submission. Public
 KDF metadata uses decoys for unknown accounts; unknown and incorrect logins use
 same-cost Argon2 verification and generic errors. These measures reduce obvious
 enumeration differences but do not guarantee email privacy. The browser discards the wrapping key after login. A separate unlock form
@@ -99,6 +118,22 @@ edits, without changing the SQLite schema. The decrypted list and edit drafts ar
 cleared on lock, and pending async results cannot repopulate them after a key or
 account change.
 
+Each tab otherwise holds its own vault key and manual lock state. Reload/page
+exit drops the key; restored account sessions start locked. Trusted pointer,
+keyboard, input, and scroll activity refreshes only the local vault deadline,
+without session keep-alive requests. Timestamp checks on key access, activity,
+focus, and visibility prevent delayed background timers from reviving expired
+keys. Pending work is checked against the current key/account before rendering.
+An encrypted write already accepted by the server may complete after a local
+abort; unlocking/reloading reads the persisted result. JavaScript reference
+cleanup cannot guarantee physical erasure of strings or library/key copies.
+
+The browser's learning-only derivation demo generates/discards metadata and
+secrets without account requests. The pinned Argon2/WASM bundle is served from
+`/vendor/argon2-bundled.min.js`; no CDN or frontend build is required. Only that
+bundle is exposed from `node_modules`. Crypto reference tests compare native
+Argon2id/HKDF/AES-GCM output with the browser implementation.
+
 ## 6. Threat model
 
 Threats taken from **OWASP Top 10:2025** in descending order.
@@ -116,8 +151,31 @@ Threats taken from **OWASP Top 10:2025** in descending order.
 | T09 / A09 Security Logging and Alerting Failures | Log security events and alert on repeated failures; never log secrets, ciphertext keys or session IDs. |
 | T10 / A10 Mishandling of Exceptional Conditions | Fail closed, uniform API errors, no stack traces to users. |
 
+## Browser content policy and XSS controls
+
+`server.CONTENT_SECURITY_POLICY` in `config.js` is served as an enforced response
+header before routes/static files, alongside `X-Content-Type-Options: nosniff`.
+The default-deny policy allows same-origin scripts/connections/styles/images and
+WebAssembly compilation for Argon2 (`'wasm-unsafe-eval'`). It does not enable
+JavaScript eval, inline scripts, or inline handlers. Base changes, plugins,
+workers, and framing of the app are blocked; form actions are same-origin.
+Missing routes return generic JSON while retaining the configured policy.
+
+Untrusted credential text is assigned through `textContent`, input `.value`, and
+fixed attribute names; it never becomes HTML. HTTP/HTTPS URLs remain plain text.
+CSP is additional protection, not an HTML sanitizer. The browser suite verifies
+safe rendering both with and without CSP enforcement in the isolated test
+context, plus actual policy violations and working browser cryptography. It uses
+temporary HTTPS fixtures; test probe scripts/routes are not served by the app.
+
+See [SECURITY-TESTS.md](SECURITY-TESTS.md) for reproducible cases and limitations.
+
 ## References
 
+- SQL query audit and attack evidence: [SECURITY-TESTS.md](SECURITY-TESTS.md).
+- [OWASP SQL Injection Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)
+- [OWASP XSS Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)
+- [CSP script-src and WebAssembly compilation](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src)
 - [OWASP Top 10:2025](https://top10.owasp.org/2025/)
 - [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
 - [OWASP Cryptographic Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
@@ -136,3 +194,22 @@ excludes the `server` group. Password hints and form attributes derive from the
 same public settings. Format-v1 KDF metadata is grouped separately under
 `protocol`; changing it for existing accounts requires migration. Fixed crypto
 sizes, cookie security flags, and schema constraints are not ordinary tuning knobs.
+
+
+## Server storage encryption
+
+Hybrid encryption retains the existing client DEK/KEK design. A third independent
+32-byte server storage key protects the already-wrapped DEK and encrypted entry
+blobs with AES-GCM. The outer envelope is `SW01 | nonce(12) | ciphertext | tag(16)`;
+AAD binds record kind, owner, record ID, client nonce, and client format version.
+API responses contain the inner browser ciphertext after server-layer decryption.
+A client-wrapped DEK remains 48 bytes on the API and becomes 80 bytes at rest.
+
+The server key is generated into the ignored private path configured by
+`STORAGE_KEY_FILE`, outside `public/` and separate from the database. Startup
+refuses missing/wrong keys for encrypted databases. Database and key backups
+must be restored together; replacing a key file is not a rotation procedure.
+Storage version 0 is backed up and migrated transactionally to version 1, with
+record IDs, metadata, timestamps, and client-derived ETags preserved. Legacy
+backups retain only the client encryption layer. Server-key rotation is a future
+maintenance workflow, not currently automated.

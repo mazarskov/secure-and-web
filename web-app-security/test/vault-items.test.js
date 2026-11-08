@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { randomBytes, createHash, webcrypto } = require('node:crypto');
-const { openDatabase } = require('../src/db');
+const { openDatabase, getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
 
 let db;
@@ -73,7 +73,8 @@ async function create() {
 test('encrypted create/read/update/delete persists ciphertext and preserves stable identity', async () => {
 		const item = await create();
 		const row = db.prepare('SELECT * FROM vault_items').get();
-		assert.deepEqual(row.ciphertext, Buffer.from(item.ciphertext, 'base64'));
+		assert.notDeepEqual(row.ciphertext, Buffer.from(item.ciphertext, 'base64'));
+		assert.deepEqual(getStorage(db).openItem(row), Buffer.from(item.ciphertext, 'base64'));
 		for (const secret of Object.values(plaintext)) assert.equal(row.ciphertext.includes(Buffer.from(secret)), false);
 		const first = await (await call()).json();
 		assert.equal(first.userId, 'user-a');
@@ -89,7 +90,7 @@ test('encrypted create/read/update/delete persists ciphertext and preserves stab
 		assert.notEqual(saved.etag, item.etag);
 		assert.equal(response.headers.get('etag'), saved.etag);
 		const reopened = openDatabase(path.join(directory, 'test.sqlite'));
-		try { assert.deepEqual(reopened.prepare('SELECT ciphertext FROM vault_items').get().ciphertext, Buffer.from(saved.ciphertext, 'base64')); }
+		try { assert.deepEqual(getStorage(reopened).openItem(reopened.prepare('SELECT * FROM vault_items').get()), Buffer.from(saved.ciphertext, 'base64')); }
 		finally { reopened.close(); }
 		assert.deepEqual(await decryptEntry(key, 'user-a', saved), edited);
 		assert.equal((await call(`/items/${item.id}`, {method:'DELETE',body:{},headers:{'If-Match':saved.etag}})).status, 204);

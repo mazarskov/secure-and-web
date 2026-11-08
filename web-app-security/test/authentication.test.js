@@ -5,8 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const argon2 = require('argon2');
-const { openDatabase } = require('../src/db');
+const { openDatabase, getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
+const { preAuthHeaders } = require('../test-support/preauth');
 
 let db;
 let server;
@@ -37,7 +38,7 @@ beforeEach(async () => {
 		});
 		db.prepare('INSERT INTO users (id, email, auth_verifier) VALUES (?, ?, ?)').run('user-1', 'student@example.com', verifier);
 		db.prepare(`INSERT INTO vault_keys VALUES (?, ?, ?, ?, ?, ?)`)
-				.run('user-1', Buffer.alloc(16, 3), JSON.stringify(parameters), Buffer.alloc(48), Buffer.alloc(12), 1);
+				.run('user-1', Buffer.alloc(16, 3), JSON.stringify(parameters), getStorage(db).sealVaultKey('user-1', Buffer.alloc(48), Buffer.alloc(12)), Buffer.alloc(12), 1);
 		await start();
 });
 
@@ -47,12 +48,13 @@ afterEach(async () => {
 		fs.rmSync(directory, { recursive: true, force: true });
 });
 
-function call(route, { method = 'GET', body, cookie, headers = {} } = {}) {
+async function call(route, { method = 'GET', body, cookie, headers = {} } = {}) {
+		const preAuth = route === '/login' && method === 'POST' ? await preAuthHeaders(origin, cookie) : {};
 		return fetch(`${origin}/api/auth${route}`, {
 				method,
 				headers: {
 						...(method === 'POST' ? { Origin: origin, 'Content-Type': 'application/json' } : {}),
-						...(cookie ? { Cookie: cookie } : {}), ...headers,
+						...(cookie ? { Cookie: cookie } : {}), ...preAuth, ...headers,
 				},
 				...(body === undefined ? {} : { body: JSON.stringify(body) }),
 		});
@@ -83,7 +85,7 @@ test('returns public KDF metadata and stable same-shaped decoys for unknown acco
 test('issues a secure session cookie, stores only its hash, and protects account information', async () => {
 		assert.equal((await call('/me')).status, 401);
 		const session = await login();
-		const header = session.response.headers.get('set-cookie');
+		const header = session.response.headers.getSetCookie().find(value => value.startsWith('__Host-session='));
 		assert.match(header, /^__Host-session=[A-Za-z0-9_-]{43};/);
 		for (const flag of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) assert.ok(header.includes(flag));
 		assert.doesNotMatch(header, /Domain=|Max-Age=|Expires=/i);
@@ -206,7 +208,7 @@ test('vault key retrieval is authenticated and ignores requested owner IDs', asy
 		db.prepare('INSERT INTO users (id, email, auth_verifier) SELECT ?, ?, auth_verifier FROM users WHERE id = ?')
 				.run('user-2', 'other@example.com', 'user-1');
 		db.prepare('INSERT INTO vault_keys VALUES (?, ?, ?, ?, ?, ?)')
-				.run('user-2', Buffer.alloc(16, 9), JSON.stringify(parameters), Buffer.alloc(48, 9), Buffer.alloc(12, 9), 1);
+				.run('user-2', Buffer.alloc(16, 9), JSON.stringify(parameters), getStorage(db).sealVaultKey('user-2', Buffer.alloc(48, 9), Buffer.alloc(12, 9)), Buffer.alloc(12, 9), 1);
 		const session = await login();
 		const response = await fetch(`${origin}/api/vault/key?user_id=user-2`, {headers:{Cookie:session.cookie}});
 		assert.equal(response.status, 200);

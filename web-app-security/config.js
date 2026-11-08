@@ -13,7 +13,21 @@ const config = {
 				HOST: '127.0.0.1',
 				PORT: 3000,
 				MIN_TLS_VERSION: 'TLSv1.2',
+				CONTENT_SECURITY_POLICY: [
+						"default-src 'none'",
+						"script-src 'self' 'wasm-unsafe-eval'",
+						"script-src-attr 'none'",
+						"connect-src 'self'",
+						"style-src 'self'",
+						"img-src 'self'",
+						"base-uri 'none'",
+						"object-src 'none'",
+						"frame-ancestors 'none'",
+						"form-action 'self'",
+						"worker-src 'none'",
+				].join('; '),
 				DATABASE_FILE: 'data/password-manager.sqlite',
+				STORAGE_KEY_FILE: 'secrets/server-storage.key',
 				CERTIFICATE_DIRECTORY: 'certs/dev',
 				CERTIFICATE_FILE: 'localhost.pem',
 				PRIVATE_KEY_FILE: 'localhost-key.pem',
@@ -23,6 +37,9 @@ const config = {
 				REGISTRATION_ATTEMPTS: 5,
 				LOGIN_ATTEMPTS: 10,
 				PARAMETER_REQUESTS: 30,
+				CSRF_TOKEN_REQUESTS: 60,
+				PREAUTH_TTL_SECONDS: 15 * 60,
+				MAX_PREAUTH_SESSIONS: 1000,
 				MAX_REGISTRATION_HASHES: 2,
 				MAX_LOGIN_VERIFICATIONS: 2,
 				BUSY_RETRY_SECONDS: 1,
@@ -39,7 +56,7 @@ const config = {
 		},
 };
 
-const textSettings = new Set(['HOST', 'MIN_TLS_VERSION', 'DATABASE_FILE', 'CERTIFICATE_DIRECTORY', 'CERTIFICATE_FILE', 'PRIVATE_KEY_FILE', 'algorithm']);
+const textSettings = new Set(['HOST', 'MIN_TLS_VERSION', 'CONTENT_SECURITY_POLICY', 'DATABASE_FILE', 'STORAGE_KEY_FILE', 'CERTIFICATE_DIRECTORY', 'CERTIFICATE_FILE', 'PRIVATE_KEY_FILE', 'algorithm']);
 const nestedSettings = new Set(['ENTRY_LIMITS', 'AUTH_HASH_OPTIONS']);
 for (const group of [config.public, config.server, config.public.ENTRY_LIMITS, config.server.AUTH_HASH_OPTIONS, config.protocol.KDF_PARAMETERS]) {
 		for (const [name, value] of Object.entries(group)) {
