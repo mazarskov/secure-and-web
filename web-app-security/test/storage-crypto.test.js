@@ -20,30 +20,17 @@ beforeEach(() => {
 
 afterEach(() => fs.rmSync(directory, {recursive:true,force:true}));
 
-function seedLegacy({ failUpdate = false } = {}) {
-		const db = new Database(filename);
-		db.exec(`
-				CREATE TABLE users (id TEXT PRIMARY KEY NOT NULL, email TEXT NOT NULL UNIQUE, auth_verifier TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch())) STRICT;
-				CREATE TABLE vault_keys (
-						user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-						kdf_salt BLOB NOT NULL, kdf_parameters TEXT NOT NULL,
-						wrapped_dek BLOB NOT NULL CHECK(length(wrapped_dek)=48), wrapping_nonce BLOB NOT NULL, crypto_version INTEGER NOT NULL
-				) STRICT;
-				CREATE TABLE vault_items (
-						id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-						ciphertext BLOB NOT NULL, nonce BLOB NOT NULL, crypto_version INTEGER NOT NULL,
-						created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-				) STRICT;
-		`);
+function seedCurrent() {
+		const db = openDatabase(filename, {storageKeyFile:keyFile});
+		const storage = getStorage(db);
 		db.prepare('INSERT INTO users (id,email,auth_verifier) VALUES (?,?,?)').run('owner', 'student@example.com', 'test-verifier');
-		db.prepare('INSERT INTO vault_keys VALUES (?,?,?,?,?,?)').run('owner', Buffer.alloc(16, 1), '{}', Buffer.alloc(48, 2), Buffer.alloc(12, 3), 1);
-		db.prepare('INSERT INTO vault_items (id,user_id,ciphertext,nonce,crypto_version) VALUES (?,?,?,?,?)').run('entry', 'owner', Buffer.alloc(32, 4), Buffer.alloc(12, 5), 1);
-		if (failUpdate) db.exec("CREATE TRIGGER fail_migration BEFORE UPDATE ON vault_items BEGIN SELECT RAISE(ABORT, 'test migration failure'); END;");
+		db.prepare('INSERT INTO vault_keys VALUES (?,?,?,?,?,?)').run('owner', Buffer.alloc(16, 1), '{}', storage.sealVaultKey('owner', Buffer.alloc(48, 2), Buffer.alloc(12, 3)), Buffer.alloc(12, 3), 1);
+		db.prepare('INSERT INTO vault_items (id,user_id,ciphertext,nonce,crypto_version) VALUES (?,?,?,?,?)').run('entry', 'owner', storage.sealItem('owner', 'entry', Buffer.alloc(32, 4), Buffer.alloc(12, 5)), Buffer.alloc(12, 5), 1);
 		db.close();
 }
 
-test('migrates legacy rows with a consistent backup and preserves the exact client ciphertext on restart', () => {
-		seedLegacy();
+test('creates current encrypted storage directly and preserves client ciphertext on restart', () => {
+		seedCurrent();
 		let db = openDatabase(filename, {storageKeyFile:keyFile});
 		const key = db.prepare('SELECT * FROM vault_keys').get();
 		const item = db.prepare('SELECT * FROM vault_items').get();
@@ -54,37 +41,31 @@ test('migrates legacy rows with a consistent backup and preserves the exact clie
 		assert.deepEqual(getStorage(db).openItem(item), Buffer.alloc(32, 4));
 		assert.equal(db.pragma('user_version', {simple:true}), 1);
 		assert.deepEqual(db.pragma('foreign_key_check'), []);
-		const backups = fs.readdirSync(directory).filter(name => name.endsWith('.bak'));
-		assert.equal(backups.length, 1);
-		const backup = new Database(path.join(directory, backups[0]), {readonly:true});
-		assert.deepEqual(backup.prepare('SELECT wrapped_dek FROM vault_keys').get().wrapped_dek, Buffer.alloc(48, 2));
-		assert.equal(backup.pragma('user_version', {simple:true}), 0);
-		backup.close();
+		assert.equal(fs.readdirSync(directory).some(name => name.endsWith('.bak')), false);
 		db.close();
 		db = openDatabase(filename, {storageKeyFile:keyFile});
 		assert.deepEqual(db.prepare('SELECT ciphertext FROM vault_items').get().ciphertext, item.ciphertext);
-		assert.equal(fs.readdirSync(directory).filter(name => name.endsWith('.bak')).length, 1);
+		assert.deepEqual(getStorage(db).openItem(db.prepare('SELECT * FROM vault_items').get()), Buffer.alloc(32, 4));
 		db.close();
 });
 
-test('failed migration rolls back schema and rows; the original backup remains usable', () => {
-		seedLegacy({failUpdate:true});
-		assert.throws(() => openDatabase(filename, {storageKeyFile:keyFile}), /test migration failure/);
-		const db = new Database(filename);
-		assert.equal(db.pragma('user_version', {simple:true}), 0);
-		assert.deepEqual(db.prepare('SELECT wrapped_dek FROM vault_keys').get().wrapped_dek, Buffer.alloc(48, 2));
-		assert.deepEqual(db.prepare('SELECT ciphertext FROM vault_items').get().ciphertext, Buffer.alloc(32, 4));
-		assert.equal(db.prepare("SELECT count(*) AS count FROM sqlite_master WHERE name='vault_keys_migration'").get().count, 0);
-		db.exec('DROP TRIGGER fail_migration');
-		db.close();
-		const migrated = openDatabase(filename, {storageKeyFile:keyFile});
-		assert.equal(migrated.pragma('user_version', {simple:true}), 1);
-		migrated.close();
+test('rejects an existing unversioned schema without rewriting its data or creating a key', () => {
+		const original = new Database(filename);
+		original.exec("CREATE TABLE users (id TEXT PRIMARY KEY); INSERT INTO users VALUES ('existing-owner');");
+		original.close();
+		assert.throws(() => openDatabase(filename, {storageKeyFile:keyFile}), /Unsupported database storage version/);
+		const unchanged = new Database(filename, {readonly:true});
+		try {
+				assert.equal(unchanged.pragma('user_version', {simple:true}), 0);
+				assert.deepEqual(unchanged.prepare('SELECT * FROM users').all(), [{id:'existing-owner'}]);
+				assert.deepEqual(unchanged.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all(), [{name:'users'}]);
+		} finally { unchanged.close(); }
+		assert.equal(fs.existsSync(keyFile), false);
+		assert.equal(fs.readdirSync(directory).some(name => name.endsWith('.bak')), false);
 });
 
 test('missing or wrong keys fail closed without replacing an encrypted database key', () => {
-		seedLegacy();
-		openDatabase(filename, {storageKeyFile:keyFile}).close();
+		seedCurrent();
 		const original = fs.readFileSync(keyFile);
 		fs.unlinkSync(keyFile);
 		assert.throws(() => openDatabase(filename, {storageKeyFile:keyFile}), /storage key missing/);
@@ -123,8 +104,7 @@ test('tampered envelopes and attempts to bypass the outer layer are rejected', (
 });
 
 test('startup rejects modified encrypted records and future database versions', () => {
-		seedLegacy();
-		openDatabase(filename, {storageKeyFile:keyFile}).close();
+		seedCurrent();
 		const db = new Database(filename);
 		const changed = db.prepare('SELECT ciphertext FROM vault_items').get().ciphertext;
 		changed[changed.length - 1] ^= 1;

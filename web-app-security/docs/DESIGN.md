@@ -148,7 +148,7 @@ Threats taken from **OWASP Top 10:2025** in descending order.
 | T06 / A06 Insecure Design | Account authentication and vault decryption remain separate: the server authenticates the user, while the vault is unlocked locally in the browser. |
 | T07 / A07 Authentication Failures | Login throttling, generic errors, server-enforced timeouts, session-ID rotation, cookie flags. |
 | T08 / A08 Software or Data Integrity Failures | AES-GCM authentication + AAD; revision checks; protect application build/deployment. |
-| T09 / A09 Security Logging and Alerting Failures | Log security events and alert on repeated failures; never log secrets, ciphertext keys or session IDs. |
+| T09 / A09 Security Logging and Alerting Failures | Structured security events with allowlisted metadata and no secret payloads; automated alerts remain future work. |
 | T10 / A10 Mishandling of Exceptional Conditions | Fail closed, uniform API errors, no stack traces to users. |
 
 ## Browser content policy and XSS controls
@@ -172,6 +172,7 @@ See [SECURITY-TESTS.md](SECURITY-TESTS.md) for reproducible cases and limitation
 
 ## References
 
+- [OWASP Logging Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
 - SQL query audit and attack evidence: [SECURITY-TESTS.md](SECURITY-TESTS.md).
 - [OWASP SQL Injection Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)
 - [OWASP XSS Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html)
@@ -209,7 +210,22 @@ The server key is generated into the ignored private path configured by
 `STORAGE_KEY_FILE`, outside `public/` and separate from the database. Startup
 refuses missing/wrong keys for encrypted databases. Database and key backups
 must be restored together; replacing a key file is not a rotation procedure.
-Storage version 0 is backed up and migrated transactionally to version 1, with
-record IDs, metadata, timestamps, and client-derived ETags preserved. Legacy
-backups retain only the client encryption layer. Server-key rotation is a future
-maintenance workflow, not currently automated.
+New databases are initialized directly at storage version 1. Existing version-0
+schemas are rejected; legacy migration and automatic migration backups are no
+longer supported. Current databases preserve records across restart. Server-key
+rotation is a future maintenance workflow, not currently automated.
+
+## Security logging and errors
+
+`src/security-log.js` assigns server-generated request IDs and writes allowlisted
+JSON request security events to stdout. Route labels and fixed reasons describe
+auth/vault outcomes without raw URLs, bodies, headers, secrets, or exceptions.
+The direct socket supplies the source address; account IDs come from server
+resolution. Successful static/health requests are omitted. Tests inject writers
+to inspect records without changing the default production output.
+
+The shared error handler returns fixed 4xx parser/path errors and generic 500s,
+retaining CSP and request IDs. It closes already-started responses instead of
+delegating raw errors to Express. Startup failures are also fixed messages.
+See [OPERATIONS.md](OPERATIONS.md#security-logs) for output/collection behavior and
+[SECURITY-TESTS.md](SECURITY-TESTS.md#structured-logging-and-error-handling) for evidence.

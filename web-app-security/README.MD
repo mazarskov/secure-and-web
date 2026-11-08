@@ -4,8 +4,8 @@ A password manager for the Web Application Security course, built with Node.js,
 Express, SQLite, and vanilla browser JavaScript.
 
 Implemented: registration/login/logout, encrypted credential CRUD, password
-masking, automatic vault locking, per-user access controls, CSRF protection, and
-CSP. Password generation and MFA remain optional future work.
+masking, automatic vault locking, per-user access controls, CSRF protection, CSP,
+and structured security logs. Password generation and MFA remain optional future work.
 
 ## Run locally
 
@@ -57,7 +57,7 @@ Defaults: database `data/password-manager.sqlite`; private server storage key
 ignored by Git. **Preserve the original server key with a matching database
 backup**: the database cannot be reopened without it, even with the master
 password. Never commit the storage key or overwrite it to rotate keys.
-[Backup, migration, and recovery instructions](docs/OPERATIONS.md#database-and-server-key-recovery).
+[Backup and recovery instructions](docs/OPERATIONS.md#database-and-server-key-recovery).
 
 | Table | Stores |
 | --- | --- |
@@ -127,7 +127,7 @@ changing it requires a migration. [Configuration reference](docs/OPERATIONS.md#c
 ## Tests
 
 ```bash
-npm test                            # 97 Node tests
+npm test                            # 113 Node tests
 npx playwright install chromium     # only needed for browser tests
 npm run test:browser                 # 4 HTTPS browser tests
 ```
@@ -136,11 +136,14 @@ Tests use temporary databases/keys and do not require a running app server.
 The browser runner prefers Playwright Chromium and otherwise tries installed
 Google Chrome. [Browser setup](docs/OPERATIONS.md#troubleshooting) and
 [attack payloads, results, and verification limits](docs/SECURITY-TESTS.md).
+`npm run test:security` runs both suites and saves a sanitized result with source
+hashes and environment details; see the [evidence package](docs/EVIDENCE.md).
 
 ## Documentation
 
 - [Architecture, cryptography, and threat model](docs/DESIGN.md).
 - [API routes, payloads, CSRF/session flow, and error codes](docs/API.md).
-- [Configuration, troubleshooting, backups, and migration](docs/OPERATIONS.md).
+- [Configuration, troubleshooting, recovery, and logs](docs/OPERATIONS.md).
+- [Checkpoint 3 report draft](docs/REPORT-DRAFT.md).
 - [Checkpoint 2 verification](docs/CHECKPOINT-2-PROGRESS.md).
 - [Checkpoint 3 progress](docs/CHECKPOINT-3-PROGRESS.md) and [remaining plan](docs/CHECKPOINT-3-PLAN.md).

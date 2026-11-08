@@ -1,4 +1,5 @@
 const { public: settings } = require('../config');
+const { setSecurityContext } = require('./security-log');
 
 function decodeBase64(value, length) {
 		if (typeof value !== 'string') throw new TypeError('Invalid binary field.');
@@ -21,9 +22,11 @@ function normalizeEmail(value) {
 
 function sameOriginJson(req, res, next) {
 		if (req.get('origin') !== `${req.protocol}://${req.get('host')}`) {
+				setSecurityContext(req, { reason: 'origin_rejected' });
 				return res.status(403).json({ error: 'Same-origin requests are required.' });
 		}
 		if (!req.is('application/json')) {
+				setSecurityContext(req, { reason: 'content_type_rejected' });
 				return res.status(415).json({ error: 'Send application/json.' });
 		}
 		next();

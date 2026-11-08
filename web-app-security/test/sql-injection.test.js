@@ -66,7 +66,7 @@ beforeEach(async () => {
 				db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)')
 						.run(createHash('sha256').update(token).digest('hex'), actor.id, time, time, time + settings.SESSION_ABSOLUTE_SECONDS);
 		}
-		server = createApp(db, { now: () => time }).listen(0, '127.0.0.1');
+		server = createApp(db, { now: () => time, writeSecurityLog: () => {} }).listen(0, '127.0.0.1');
 		await new Promise(resolve => server.once('listening', resolve));
 		origin = `http://127.0.0.1:${server.address().port}`;
 		preAuth = await preAuthHeaders(origin);

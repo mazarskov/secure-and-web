@@ -1,4 +1,5 @@
 const { randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
+const { setSecurityContext } = require('./security-log');
 
 const { server: settings } = require('../config');
 
@@ -47,8 +48,10 @@ function createSessionManager(db, now = () => Math.floor(Date.now() / 1000)) {
 		function requireSession(req, res, next) {
 				const id = readSessionId(req);
 				const session = id ? find.get(hashId(id)) : null;
+				setSecurityContext(req, { accountId: session?.user_id ?? null });
 				const time = now();
 				if (!session || session.absolute_expiry <= time || session.last_activity_at + IDLE_SECONDS <= time) {
+						if (session) setSecurityContext(req, { reason: 'session_expired' });
 						if (session) remove.run(session.session_id_hash);
 						res.clearCookie(COOKIE_NAME, COOKIE_OPTIONS);
 						return res.status(401).json({ error: 'Authentication required.' });
@@ -67,6 +70,7 @@ function createSessionManager(db, now = () => Math.floor(Date.now() / 1000)) {
 				const token = req.get('X-CSRF-Token');
 				if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) ||
 						!timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(req.auth.csrfToken, 'hex'))) {
+						setSecurityContext(req, { reason: 'csrf_rejected' });
 						return res.status(403).json({ error: 'Invalid CSRF token.' });
 				}
 				next();

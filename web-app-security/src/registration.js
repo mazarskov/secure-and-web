@@ -6,6 +6,7 @@ const { rateLimit } = require('express-rate-limit');
 const { server: settings, protocol: { KDF_PARAMETERS } } = require('../config');
 
 const { decodeBase64, normalizeEmail, sameOriginJson } = require('./auth-input');
+const { auditOperation, setSecurityContext } = require('./security-log');
 
 function validateRegistration(body) {
 		const fields = ['email', 'authenticationSecret', 'kdfSalt', 'kdfParameters', 'wrappedDek', 'wrappingNonce', 'cryptoVersion'];
@@ -47,7 +48,7 @@ function createRegistrationRouter(db, preAuth) {
 				insertVaultKey.run(id, data.kdfSalt, data.kdfParameters, storage.sealVaultKey(id, data.wrappedDek, data.wrappingNonce), data.wrappingNonce);
 		});
 
-		router.post('/register', rateLimit({
+		router.post('/register', auditOperation('auth.register'), rateLimit({
 				windowMs: settings.RATE_LIMIT_WINDOW_MS,
 				limit: settings.REGISTRATION_ATTEMPTS,
 				standardHeaders: 'draft-8',
@@ -77,6 +78,7 @@ function createRegistrationRouter(db, preAuth) {
 						});
 						const id = randomUUID();
 						saveAccount(id, data, verifier);
+						setSecurityContext(req, { accountId: id });
 						res.status(201).json({ user: { id, email: data.email } });
 				} catch (error) {
 						if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' || error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {

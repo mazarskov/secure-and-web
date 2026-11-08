@@ -10,7 +10,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
-    "test:browser": "node --test browser-tests/security.cjs"
+    "test:browser": "node --test browser-tests/security.cjs",
+    "test:security": "node scripts/security-evidence.cjs"
   },
   "keywords": [],
   "author": "",

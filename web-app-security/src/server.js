@@ -14,9 +14,9 @@ let app;
 try {
 		db = openDatabase();
 		app = createApp(db);
-} catch (error) {
+} catch {
 		if (db?.open) db.close();
-		console.error(`Unable to initialize application: ${error.message}`);
+		console.error('Unable to initialize application. Check the database and original server storage key.');
 		process.exit(1);
 }
 
@@ -30,9 +30,9 @@ try {
 				cert: fs.readFileSync(path.join(certDirectory, settings.CERTIFICATE_FILE)),
 				minVersion: settings.MIN_TLS_VERSION,
 		}, app);
-} catch (error) {
+} catch {
 		db.close();
-		console.error(`Unable to load HTTPS certificates: ${error.message}`);
+		console.error('Unable to load HTTPS certificates. Check the configured paths and certificate files.');
 		console.error('Restore the bundled files in certs/dev/ or see README.MD to regenerate them.');
 		process.exit(1);
 }
@@ -45,6 +45,6 @@ server.listen(port, host, () => {
 
 server.on('error', (error) => {
 		db.close();
-		console.error(`Unable to start server: ${error.message}`);
+		console.error(error.code === 'EADDRINUSE' ? 'Unable to start server: port is already in use.' : 'Unable to start server. Check host, port, and permissions.');
 		process.exit(1);
 });

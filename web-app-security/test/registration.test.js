@@ -18,7 +18,7 @@ beforeEach(async () => {
 		({ KDF_PARAMETERS: parameters } = await import('../public/crypto.mjs'));
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'password-manager-registration-'));
 		db = openDatabase(path.join(directory, 'test.sqlite'));
-		server = createApp(db).listen(0, '127.0.0.1');
+		server = createApp(db, { writeSecurityLog: () => {} }).listen(0, '127.0.0.1');
 		await new Promise(resolve => server.once('listening', resolve));
 		origin = `http://127.0.0.1:${server.address().port}`;
 });

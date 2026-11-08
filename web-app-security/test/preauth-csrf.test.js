@@ -19,7 +19,7 @@ const secret = Buffer.alloc(32, 7).toString('base64');
 const loginBody = { email: 'student@example.com', authenticationSecret: secret };
 
 async function start() {
-		server = createApp(db, { now: () => time }).listen(0, '127.0.0.1');
+		server = createApp(db, { now: () => time, writeSecurityLog: () => {} }).listen(0, '127.0.0.1');
 		await new Promise(resolve => server.once('listening', resolve));
 		origin = `http://127.0.0.1:${server.address().port}`;
 }

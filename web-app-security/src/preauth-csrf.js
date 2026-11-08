@@ -1,5 +1,6 @@
 const { randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const { server: settings } = require('../config');
+const { setSecurityContext } = require('./security-log');
 
 const COOKIE_NAME = '__Host-preauth';
 const COOKIE_OPTIONS = { secure: true, httpOnly: true, sameSite: 'strict', path: '/' };
@@ -29,6 +30,7 @@ function createPreAuthCsrf(now = () => Math.floor(Date.now() / 1000)) {
 				res.vary('Sec-Fetch-Site');
 				if (req.get('sec-fetch-site') === 'cross-site' ||
 						(req.get('origin') !== undefined && req.get('origin') !== `${req.protocol}://${req.get('host')}`)) {
+						setSecurityContext(req, { reason: 'origin_rejected' });
 						return res.status(403).json({ error: 'Same-origin requests are required.' });
 				}
 				const time = now();
@@ -53,6 +55,7 @@ function createPreAuthCsrf(now = () => Math.floor(Date.now() / 1000)) {
 				if (!id || !sessions.has(hashId(id)) || typeof token !== 'string' ||
 						!/^[a-f0-9]{64}$/.test(token) ||
 						!timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(tokenFor(id), 'hex'))) {
+						setSecurityContext(req, { reason: 'csrf_rejected' });
 						return res.status(403).json({ error: 'Invalid CSRF token. Please try again.' });
 				}
 				req.preAuthIdHash = hashId(id);

@@ -39,7 +39,7 @@ async function withApp({ bypassCSP = false } = {}, work) {
 		let context;
 		try {
 				db = openDatabase(path.join(directory, 'test.sqlite'));
-				const app = createApp(db);
+				const app = createApp(db, { writeSecurityLog: () => {} });
 				const externalHits = [];
 				const certificateDirectory = path.resolve(__dirname, '..', settings.CERTIFICATE_DIRECTORY);
 				server = https.createServer({

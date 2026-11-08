@@ -7,10 +7,12 @@ const { createPreAuthCsrf } = require('./preauth-csrf');
 const { rateLimit } = require('express-rate-limit');
 const { createVaultRouter } = require('./vault');
 const config = require('../config');
+const { createSecurityAudit, auditOperation, setSecurityContext } = require('./security-log');
 
-function createApp(db, { now } = {}) {
+function createApp(db, { now, writeSecurityLog } = {}) {
 		const app = express();
 		app.disable('x-powered-by');
+		app.use(createSecurityAudit(writeSecurityLog));
 		app.use((req, res, next) => {
 				res.set('Content-Security-Policy', config.server.CONTENT_SECURITY_POLICY);
 				res.set('X-Content-Type-Options', 'nosniff');
@@ -26,7 +28,7 @@ function createApp(db, { now } = {}) {
 				res.set('Cache-Control', 'no-store');
 				next();
 		});
-		app.get('/api/auth/csrf', rateLimit({
+		app.get('/api/auth/csrf', auditOperation('auth.csrf'), rateLimit({
 				windowMs: config.server.RATE_LIMIT_WINDOW_MS, limit: config.server.CSRF_TOKEN_REQUESTS,
 				standardHeaders: 'draft-8', legacyHeaders: false,
 				message: { error: 'Too many authentication requests. Try again later.' },
@@ -50,16 +52,24 @@ function createApp(db, { now } = {}) {
 		app.use((req, res) => res.status(404).json({ error: 'Not found.' }));
 
 		app.use((error, req, res, next) => {
-				if (res.headersSent) return next(error);
-				if (error.type === 'entity.too.large') {
-						return res.status(413).json({ error: 'Request body is too large.' });
-				}
-				if (error.type === 'entity.parse.failed') {
-						return res.status(400).json({ error: 'Invalid JSON.' });
-				}
-				// Do not log request bodies, secrets, or database error details.
-				console.error('Request failed.');
-				res.status(500).json({ error: 'Unable to process the request.' });
+				const clientErrors = {
+						'entity.too.large': [413, 'Request body is too large.', 'body_too_large'],
+						'entity.parse.failed': [400, 'Invalid JSON.', 'malformed_json'],
+						'encoding.unsupported': [415, 'Unsupported request encoding.', 'unsupported_encoding'],
+						'charset.unsupported': [415, 'Unsupported request encoding.', 'unsupported_encoding'],
+						'request.size.invalid': [400, 'Invalid request.', 'invalid_input'],
+						'request.aborted': [400, 'Invalid request.', 'request_aborted'],
+				};
+				const clientError = Object.hasOwn(clientErrors, error?.type) ? clientErrors[error.type]
+						: error?.status === 400 && ['Z_DATA_ERROR', 'Z_BUF_ERROR'].includes(error.code)
+								? [400, 'Invalid request body.', 'invalid_input'] : null;
+				const [status, message, reason] = clientError ?? (error instanceof URIError
+						? [400, 'Invalid request path.', 'invalid_path']
+						: [500, 'Unable to process the request.', 'internal_error']);
+				setSecurityContext(req, { reason });
+				// Do not delegate raw errors to Express's default stack-printing handler.
+				if (res.headersSent || res.destroyed) return res.destroy();
+				res.status(status).json({ error: message });
 		});
 
 		return app;

@@ -3,6 +3,7 @@ const argon2 = require('argon2');
 const { randomBytes, createHmac } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const { normalizeEmail, decodeBase64, sameOriginJson } = require('./auth-input');
+const { auditOperation, setSecurityContext } = require('./security-log');
 
 const { server: settings, protocol: { KDF_PARAMETERS } } = require('../config');
 
@@ -24,7 +25,7 @@ function createAuthenticationRouter(db, sessions, preAuth) {
 				message: { error: 'Too many authentication requests. Try again later.' },
 		});
 
-		router.get('/parameters', limiter(settings.PARAMETER_REQUESTS), async (req, res) => {
+		router.get('/parameters', auditOperation('auth.parameters'), limiter(settings.PARAMETER_REQUESTS), async (req, res) => {
 				let email;
 				try {
 						email = normalizeEmail(req.query.email);
@@ -37,7 +38,7 @@ function createAuthenticationRouter(db, sessions, preAuth) {
 				res.json({ kdfSalt: salt.toString('base64'), kdfParameters: stored ? JSON.parse(stored.kdf_parameters) : KDF_PARAMETERS });
 		});
 
-		router.post('/login', limiter(settings.LOGIN_ATTEMPTS), sameOriginJson, preAuth.requireToken, express.json({ limit: settings.AUTH_BODY_LIMIT_BYTES }), async (req, res, next) => {
+		router.post('/login', auditOperation('auth.login'), limiter(settings.LOGIN_ATTEMPTS), sameOriginJson, preAuth.requireToken, express.json({ limit: settings.AUTH_BODY_LIMIT_BYTES }), async (req, res, next) => {
 				let email;
 				let secret;
 				try {
@@ -58,13 +59,18 @@ function createAuthenticationRouter(db, sessions, preAuth) {
 				activeVerifications += 1;
 				try {
 						const user = findUser.get(email);
+						setSecurityContext(req, { accountId: user?.id ?? null });
 						const dummy = await dummyVerifier;
 						if (dummy.error) throw dummy.error;
 						const verified = await argon2.verify(user?.auth_verifier ?? dummy.value, secret);
-						if (!user || !verified) return res.status(401).json({ error: 'Invalid email or master password.' });
+						if (!user || !verified) {
+								setSecurityContext(req, { reason: 'credentials_invalid' });
+								return res.status(401).json({ error: 'Invalid email or master password.' });
+						}
 						// Recheck after asynchronous verification in case the account was removed meanwhile.
 						const current = findUser.get(email);
 						if (!current || current.id !== user.id || current.auth_verifier !== user.auth_verifier) {
+								setSecurityContext(req, { reason: 'credentials_invalid' });
 								return res.status(401).json({ error: 'Invalid email or master password.' });
 						}
 						const result = sessions.issue(req, res, user);
@@ -78,10 +84,10 @@ function createAuthenticationRouter(db, sessions, preAuth) {
 				}
 		});
 
-		router.get('/me', sessions.requireSession, (req, res) => {
+		router.get('/me', auditOperation('auth.session'), sessions.requireSession, (req, res) => {
 				res.json({ user: req.auth.user, csrfToken: req.auth.csrfToken });
 		});
-		router.post('/logout', sameOriginJson, sessions.requireSession, sessions.requireCsrf, sessions.logout);
+		router.post('/logout', auditOperation('auth.logout'), sameOriginJson, sessions.requireSession, sessions.requireCsrf, sessions.logout);
 
 		return router;
 }
