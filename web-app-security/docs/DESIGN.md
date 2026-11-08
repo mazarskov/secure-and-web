@@ -1,6 +1,6 @@
 # Secure Password Manager — Design document
 
-This document describes the target design. The HTTPS server, SQLite schema, browser key derivation, registration, login, and server-side sessions are implemented; vault unlocking and entry encryption remain planned. See README.MD for current progress and run instructions.
+This document describes the target design. HTTPS, SQLite storage, registration/login, sessions, vault unlocking/locking, and encrypted entry CRUD are implemented. See README.MD for current progress and run instructions.
 
 ## 1. Scope and assets
 
@@ -41,7 +41,7 @@ flowchart TD
 | Web Crypto API and argon2-browser | Client-side, in-browser crytpography. Web crypto API is native to most modern browsers, argon2-browser is the implementation of Argon2id for browsers. |
 | argon2 Node.js package | Allows the backend to hash and verify the password-derived authentication secret using Argon2id. |
 
-## 4. Planned cryptographic design
+## 4. Cryptographic design
 
 1. **Registration:** The browser generates a unique random salt (at least 16 bytes), uses Argon2id(master password, salt, recorded parameters) to produce a 32-byte root key, and derives two distinct 32-byte values using HKDF-SHA-256 with separate context labels: `auth/v1` and `vault-wrap/v1`. The first is a password-equivalent **authentication secret**; the second is the key-encryption key (KEK). Neither the master password, root key, nor KEK is sent to the server.
 2. **Vault key:** The browser generates a random 32-byte data-encryption key (DEK) and encrypts/wraps it with the KEK using AES-256-GCM and a fresh 12-byte nonce. The backend stores only the encrypted DEK, nonce, KDF salt and parameters, and crypto format version.
@@ -82,9 +82,22 @@ requires same-origin JSON plus that token and revokes the row and cookie.
 Login and registration require same-origin JSON before authentication. Public
 KDF metadata uses decoys for unknown accounts; unknown and incorrect logins use
 same-cost Argon2 verification and generic errors. These measures reduce obvious
-enumeration differences but do not guarantee email privacy. The browser currently
-discards the wrapping key after login; unlocking and vault inactivity locking
-remain the next step.
+enumeration differences but do not guarantee email privacy. The browser discards the wrapping key after login. A separate unlock form
+retrieves the session owner's wrapped key, re-derives the wrapping key, and unwraps
+a non-exportable AES-GCM key locally. Vault state drops its key reference on
+manual lock, five-minute inactivity, session expiry, logout, account change, or
+page exit. Generation checks discard late unlock results. Session responses carry
+`X-Session-Expires-At` so the client can cap key retention without keep-alive polling;
+the server still enforces authorization independently. Cross-tab session changes
+trigger locking via BroadcastChannel. Vault-entry operations are implemented. Each complete entry is encrypted with
+AES-GCM, a fresh 12-byte random nonce, and UTF-8 JSON AAD
+`["vault-item", 1, userId, entryId]`. Client-generated entry IDs are UUID v4.
+Only encrypted records reach the API; ownership is scoped by the verified session.
+State-changing routes require Origin, JSON, and CSRF checks. Updates/deletes use
+ciphertext-derived ETags and transactional If-Match comparisons to reject stale
+edits, without changing the SQLite schema. The decrypted list and edit drafts are
+cleared on lock, and pending async results cannot repopulate them after a key or
+account change.
 
 ## 6. Threat model
 
@@ -112,3 +125,14 @@ Threats taken from **OWASP Top 10:2025** in descending order.
 - [OWASP Cross-Site Request Forgery Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [Web Crypto API docs](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API)
 - [Mermaid Cheat Sheet](https://jojozhuang.github.io/tutorial/mermaid-cheat-sheet/)
+
+
+## Configuration
+
+`config.js` is the shared source for configurable timeouts, input/payload limits,
+server paths, request throttling, and server Argon2 cost. `public/settings.mjs`
+bridges Node imports and the browser ESM projection at `/config.js`; that response
+excludes the `server` group. Password hints and form attributes derive from the
+same public settings. Format-v1 KDF metadata is grouped separately under
+`protocol`; changing it for existing accounts requires migration. Fixed crypto
+sizes, cookie security flags, and schema constraints are not ordinary tuning knobs.

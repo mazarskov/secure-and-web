@@ -1,13 +1,5 @@
-// Version 1 parameters are fixed so fetched metadata cannot request unbounded work.
-export const KDF_PARAMETERS = Object.freeze({
-		algorithm: 'argon2id',
-		version: 19,
-		memoryKiB: 65536,
-		iterations: 3,
-		parallelism: 1,
-		hashLength: 32,
-		formatVersion: 1,
-});
+import { KDF_PARAMETERS, MASTER_PASSWORD_MIN_CHARACTERS, MASTER_PASSWORD_MAX_BYTES } from './settings.mjs';
+export { KDF_PARAMETERS } from './settings.mjs';
 
 const encoder = new TextEncoder();
 
@@ -35,9 +27,9 @@ export async function deriveSecrets(masterPassword, salt, parameters = KDF_PARAM
 
 		// Preserve the exact UTF-8 password, including spaces and Unicode characters.
 		const passwordBytes = encoder.encode(masterPassword);
-		if (passwordBytes.length > 1024) {
+		if (passwordBytes.length > MASTER_PASSWORD_MAX_BYTES) {
 				passwordBytes.fill(0);
-				throw new TypeError('Master password must not exceed 1024 UTF-8 bytes.');
+				throw new TypeError(`Master password must not exceed ${MASTER_PASSWORD_MAX_BYTES} UTF-8 bytes.`);
 		}
 		const saltBytes = new Uint8Array(salt);
 		let rootBytes;
@@ -82,8 +74,8 @@ function toBase64(bytes) {
 
 export async function createRegistrationPayload(email, masterPassword) {
 		// The backend sees only a derived secret, so this password-length rule is client-side.
-		if (typeof masterPassword !== 'string' || [...masterPassword].length < 12) {
-				throw new TypeError('Use a master password of at least 12 characters.');
+		if (typeof masterPassword !== 'string' || [...masterPassword].length < MASTER_PASSWORD_MIN_CHARACTERS) {
+				throw new TypeError(`Use a master password of at least ${MASTER_PASSWORD_MIN_CHARACTERS} characters.`);
 		}
 		const metadata = createKdfMetadata();
 		const derived = await deriveSecrets(masterPassword, metadata.salt, metadata.parameters);
@@ -115,4 +107,25 @@ export async function createLoginPayload(email, masterPassword, metadata) {
 		} finally {
 				derived.authenticationSecret.fill(0);
 		}
+}
+
+function fromBase64(value, length) {
+		if (typeof value !== 'string' || value.length !== 4 * Math.ceil(length / 3)) {
+				throw new TypeError('Invalid vault metadata.');
+		}
+		const bytes = Uint8Array.from(atob(value), char => char.charCodeAt(0));
+		if (bytes.length !== length || toBase64(bytes) !== value) throw new TypeError('Invalid vault metadata.');
+		return bytes;
+}
+
+export async function unwrapVaultKey(masterPassword, record) {
+		if (record.cryptoVersion !== 1) throw new TypeError('Unsupported vault format.');
+		const salt = fromBase64(record.kdfSalt, 16);
+		const wrapped = fromBase64(record.wrappedDek, 48);
+		const nonce = fromBase64(record.wrappingNonce, 12);
+		const derived = await deriveSecrets(masterPassword, salt, record.kdfParameters);
+		// Unlocking needs only the wrapping key; discard the unused authentication output.
+		derived.authenticationSecret.fill(0);
+		return crypto.subtle.unwrapKey('raw', wrapped, derived.wrappingKey,
+				{ name: 'AES-GCM', iv: nonce }, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }

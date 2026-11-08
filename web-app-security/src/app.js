@@ -3,6 +3,8 @@ const path = require('node:path');
 const { createRegistrationRouter } = require('./registration');
 const { createAuthenticationRouter } = require('./authentication');
 const { createSessionManager } = require('./sessions');
+const { createVaultRouter } = require('./vault');
+const config = require('../config');
 
 function createApp(db, { now } = {}) {
 		const app = express();
@@ -18,6 +20,13 @@ function createApp(db, { now } = {}) {
 		});
 		app.use('/api/auth', createRegistrationRouter(db));
 		app.use('/api/auth', createAuthenticationRouter(db, sessions));
+		app.use('/api/vault', createVaultRouter(db, sessions));
+
+		// Serve browser settings as ESM, without exposing server-only configuration.
+		app.get('/config.js', (req, res) => {
+				res.set('Cache-Control', 'no-store').type('application/javascript')
+						.send(`export default ${JSON.stringify({ public: config.public, protocol: config.protocol })};`);
+		});
 
 		// Expose this bundle only, not the rest of node_modules.
 		app.get('/vendor/argon2-bundled.min.js', (req, res) => {

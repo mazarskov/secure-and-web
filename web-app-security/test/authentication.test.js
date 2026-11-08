@@ -199,3 +199,33 @@ test('bounds expensive login verifications to two concurrent requests', async ()
 		const responses = await Promise.all([0, 1, 2].map(() => call('/login', {method:'POST',body:{email:'student@example.com',authenticationSecret:secret}})));
 		assert.deepEqual(responses.map(response => response.status).sort(), [200, 200, 503]);
 });
+
+
+test('vault key retrieval is authenticated and ignores requested owner IDs', async () => {
+		assert.equal((await fetch(`${origin}/api/vault/key`)).status, 401);
+		db.prepare('INSERT INTO users (id, email, auth_verifier) SELECT ?, ?, auth_verifier FROM users WHERE id = ?')
+				.run('user-2', 'other@example.com', 'user-1');
+		db.prepare('INSERT INTO vault_keys VALUES (?, ?, ?, ?, ?, ?)')
+				.run('user-2', Buffer.alloc(16, 9), JSON.stringify(parameters), Buffer.alloc(48, 9), Buffer.alloc(12, 9), 1);
+		const session = await login();
+		const response = await fetch(`${origin}/api/vault/key?user_id=user-2`, {headers:{Cookie:session.cookie}});
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get('cache-control'), 'no-store');
+		assert.equal(Number(response.headers.get('X-Session-Expires-At')), time + 15 * 60);
+		const record = await response.json();
+		assert.deepEqual(record, {
+				userId:'user-1', kdfSalt:Buffer.alloc(16, 3).toString('base64'), kdfParameters:parameters,
+				wrappedDek:Buffer.alloc(48).toString('base64'), wrappingNonce:Buffer.alloc(12).toString('base64'), cryptoVersion:1,
+		});
+		time += 15 * 60;
+		assert.equal((await fetch(`${origin}/api/vault/key`, {headers:{Cookie:session.cookie}})).status, 401);
+});
+
+test('session expiry hints are capped by the absolute deadline', async () => {
+		const session = await login();
+		assert.equal(Number(session.response.headers.get('X-Session-Expires-At')), time + 15 * 60);
+		const absolute = time + 100;
+		db.prepare('UPDATE sessions SET absolute_expiry = ?').run(absolute);
+		const response = await call('/me', {cookie:session.cookie});
+		assert.equal(Number(response.headers.get('X-Session-Expires-At')), absolute);
+});

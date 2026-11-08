@@ -2,36 +2,38 @@
 
 A web-based password manager developed for the Web Application Security course.
 
-The application will allow users to securely store, manage, and retrieve their credentials through a web interface. Its main security objective is to ensure that stored credentials are encrypted in the browser before being transmitted to the server.
+The application lets users store, manage, and retrieve encrypted credentials through a web interface. Its main security objective is to ensure that stored credentials are encrypted in the browser before being transmitted to the server.
+
+Checkpoint 2 status and validation: [progress note](docs/CHECKPOINT-2-PROGRESS.md).
 
 ## 1. Project Scope
 
-The project will implement a web-based password manager with the following core functionality:
+The project implements the core password-manager flows below. Password generation remains a planned extension:
 
 * User registration, login, and logout.
 * A single master password for account authentication and vault unlocking.
 * Client-side encryption and decryption of stored credentials.
 * Secure storage of encrypted credentials in an SQLite database.
 * Creating, viewing, updating, and deleting vault entries.
-* Generation of secure, random passwords.
+* Generation of secure, random passwords (planned, outside the current checkpoint).
 * Session management and automatic vault locking.
 * Security testing against relevant web application vulnerabilities.
 
-## 2. Planned Features
+## 2. Features and Planned Extensions
 
 ### Authentication
 
-Users will create an account using an email address and a master password.
+Users create an account using an email address and a master password.
 
-The master password will be used to derive separate cryptographic keys for authentication and vault encryption. The master password itself will not be transmitted to the backend.
+The master password is used to derive separate cryptographic keys for authentication and vault encryption. The master password itself is not transmitted to the backend.
 
-The backend will verify a password-derived authentication secret and establish an authenticated session.
+The backend verifies a password-derived authentication secret and establishes an authenticated session.
 
 ### Password Vault
 
-Authenticated users will be able to create, view, update, and delete credentials.
+Authenticated users can unlock their vault and create, view, update, and delete credentials.
 
-Each vault entry will contain:
+Each vault entry contains:
 
 * Website or service name.
 * Website URL.
@@ -39,23 +41,23 @@ Each vault entry will contain:
 * Password.
 * Optional notes.
 
-Vault entries will be encrypted in the browser before being sent to the backend. The backend will store and retrieve encrypted records without decrypting them.
+Vault entries are encrypted in the browser before being sent to the backend. The backend stores and retrieves encrypted records without decrypting them.
 
 ### Password Generator
 
-The application will provide a password generator using cryptographically secure random values.
+A password generator using cryptographically secure random values is planned after checkpoint 2; it is not implemented yet.
 
 Users will be able to generate passwords with configurable lengths and character types.
 
 ### Session Management
 
-Authentication will use server-managed sessions and secure cookies.
+Authentication uses server-managed sessions and secure cookies.
 
-Planned security controls include session expiration, session invalidation on logout, and automatic vault locking after inactivity.
+Implemented controls include session expiration, session invalidation on logout, and automatic vault locking after inactivity.
 
-## 3. Planned API Routes
+## 3. API Routes
 
-The backend will expose the following REST API endpoints.
+The backend exposes the following REST API endpoints.
 
 ### Authentication
 
@@ -71,21 +73,21 @@ The backend will expose the following REST API endpoints.
 
 | Method | Route | Description |
 | - | - | - |
-| GET | `/api/vault/key` | Retrieve the encrypted vault key and associated cryptographic metadata. |
-| GET | `/api/vault/items` | Retrieve the authenticated user's encrypted vault entries. |
-| POST | `/api/vault/items` | Create a new encrypted vault entry. |
-| PUT | `/api/vault/items/:id` | Update an existing vault entry. |
-| DELETE | `/api/vault/items/:id` | Delete a vault entry. |
+| GET | `/api/vault/key` | Implemented: retrieve the signed-in user's encrypted vault key and metadata. |
+| GET | `/api/vault/items` | Implemented: list the session owner's encrypted entries. |
+| POST | `/api/vault/items` | Implemented: create an encrypted entry. |
+| PUT | `/api/vault/items/:id` | Implemented: update an owned entry using `If-Match`. |
+| DELETE | `/api/vault/items/:id` | Implemented: delete an owned entry using `If-Match`. |
 
-All vault endpoints will require authentication. The backend will verify that each requested entry belongs to the authenticated user.
+All vault endpoints require authentication. The backend verifies that each requested entry belongs to the authenticated user.
 
-The vault API will accept and return encrypted credential data rather than plaintext passwords.
+The vault API accepts and returns encrypted credential data rather than plaintext passwords.
 
 ### Other
 
 GET `/api/health` to check whether the backend is running.
 
-Authentication routes and the health check are implemented; vault routes remain planned.
+All routes listed above are implemented. Vault operations accept and return encrypted entry data.
 
 ## 4. Running the Project Locally
 
@@ -121,6 +123,52 @@ npm run dev
 Open <https://127.0.0.1:3000> (or <https://localhost:3000>).
 The server listens only on the local machine, on port 3000. If that port is in
 use, stop the other process before starting the server.
+
+### Configuration
+
+Edit **[config.js](config.js)** in the project root to change application settings.
+Restart the server and reload the browser after editing. Defaults preserve the
+behavior documented below; the values in this file are the source of truth.
+
+| Group | Settings |
+| --- | --- |
+| `public` | `VAULT_IDLE_MS`, master-password minimum characters/maximum bytes, email length, per-field `ENTRY_LIMITS`, and `MAX_ENTRY_BYTES`. |
+| `server` | Host/port, minimum TLS version, database/certificate paths, session timeouts, rate limits, concurrent hash limits, body sizes, retry delay, and Argon2 verifier cost. |
+| `protocol` | Stored format-v1 `KDF_PARAMETERS`, shared by the browser and backend. Treat these as compatibility values, not routine policy settings. |
+
+For example, changing `VAULT_IDLE_MS: 5 * 60 * 1000` to
+`VAULT_IDLE_MS: 2 * 60 * 1000` selects a two-minute vault timeout. Session durations
+use **seconds**; vault/rate-limit durations use **milliseconds**. Password and
+payload byte limits use **bytes**. Field lengths use the units documented below.
+The browser's password messages, timeout hint, and form `maxlength` attributes
+read the same configuration as the validation code.
+
+The backend requires `config.js` directly. Browser modules import
+`public/settings.mjs`, which reads `/config.js`: Express serves an ESM projection
+containing only `public` and `protocol`. Server-only settings are omitted. This
+tracked configuration file must not contain real credentials or private keys.
+Keep database files in the ignored `data/` directory and certificate files outside
+`public/`.
+
+Only positive integer numeric settings are accepted. Invalid timers, unsupported
+TLS/protocol versions, and a vault body cap too small for the configured maximum
+ciphertext fail on loading configuration. `VAULT_BODY_LIMIT_BYTES` must accommodate
+Base64 expansion of `MAX_ENTRY_BYTES` plus its GCM tag and JSON metadata.
+
+`server.AUTH_HASH_OPTIONS` affects newly created verifiers; existing Argon2
+verifiers retain their encoded parameters. The unknown-account dummy verifier
+is generated at the configured cost too. **Do not change `protocol.KDF_PARAMETERS`
+for existing accounts without a migration plan**: this version accepts one exact
+profile, and existing salts/parameters are needed to derive their keys. Likewise,
+keep entry limits high enough to read existing entries. AES-GCM sizes, cookie
+security flags, format labels, and SQL constraints remain implementation invariants.
+
+Verification: all **65 tests** pass with the bundled defaults. An isolated copy
+with only `config.js` edited was checked in Chrome: password rules/messages,
+field limits, ciphertext size, inactivity locking, session lifetime, login rate,
+server hash cost, port, and database path followed the new values. The regression
+suite includes fixed default-policy and format-v1 reference expectations; update
+relevant test fixtures when intentionally changing those policies.
 
 ### Development HTTPS Certificate
 
@@ -174,16 +222,16 @@ The database and its SQLite journal files are ignored by Git and are outside
 | `vault_items` | Encrypted entries linked to their owner, nonce, version, timestamps. |
 | `sessions` | Hashed session IDs linked to accounts, activity time, absolute expiry. |
 
-IDs are text (the application will generate them). Encrypted data, salts, and
+IDs are text (the application generates them). Encrypted data, salts, and
 nonces are stored as binary BLOBs; KDF parameters are JSON text. AES-GCM values
 include the authentication tag: a wrapped 32-byte key occupies 48 bytes.
-Session hashes will be SHA-256 hex strings; timestamps use Unix seconds (UTC).
-Future entry updates must explicitly set `updated_at`.
+Session hashes are SHA-256 hex strings; timestamps use Unix seconds (UTC).
+Entry updates explicitly set `updated_at`; ETags identify revisions independently of timestamp precision.
 
 Foreign keys reject records without an existing owner. Deleting an account
 cascades to its vault key, entries, and sessions. Email uniqueness ignores letter
-case. These storage constraints support the API; request authorization and
-session-expiry enforcement will still be implemented separately.
+case. These storage constraints support the API, which separately enforces request
+authorization and session expiry.
 
 Initialization runs in one transaction and uses `CREATE TABLE IF NOT EXISTS`:
 it preserves existing rows on restart. WAL mode supports database reads during
@@ -377,7 +425,7 @@ Server hashing reference: [node-argon2](https://github.com/ranisalt/node-argon2)
 
 Create a test account, then use **Sign in** with its email and master password.
 The password field is cleared after submission. A successful login shows the
-account email; the vault remains locked until the next implementation step.
+account email; use the separate **Vault** form to unlock it locally.
 Reloading the page restores the account session through `/api/auth/me`.
 **Check session** explicitly checks validity; there is no automatic keep-alive
 polling. Use the same hostname throughout: `localhost` and `127.0.0.1` have
@@ -429,13 +477,14 @@ Argon2 operations concurrently (`503` plus a retry hint if busy). Invalid input
 returns `400`, missing/foreign Origin `403`, non-JSON `415`, and throttling `429`.
 Passwords, derived authentication secrets, CSRF tokens, and raw session IDs are
 not logged or stored in localStorage/sessionStorage. The browser discards the
-wrapping key after login for now; vault unlocking is still separate work.
+wrapping key after login. Unlocking derives it again from the password in the
+separate Vault form.
 
 `src/auth-input.js` shares input/Origin checks; `src/authentication.js` handles
 parameters, login, account information, and logout routes. `src/sessions.js`
 manages IDs, cookies, expiry, and CSRF. `public/auth.mjs` handles the UI.
 
-Validation: all **36 tests** pass. Tests cover cookie flags, ID rotation, idle and
+Session tests cover cookie flags, ID rotation, idle and
 absolute expiry using an injected clock, restart persistence, forged/duplicate
 cookies, logout replay, CSRF binding, generic credential errors, and request
 limits. Headless Chrome checks exercise the full HTTPS registration/login flow,
@@ -444,6 +493,166 @@ failure recovery. These checks use temporary databases.
 
 References: [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
 and [OWASP CSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+### Vault Unlocking and Locking
+
+After signing in, enter the same master password in the **Vault** form and click
+**Unlock vault**. The password field is cleared immediately. This step asks for
+the password separately from login so account authentication and vault unlocking
+can be inspected independently. Unlocking loads the encrypted entries and decrypts them locally.
+
+1. The browser requests `GET /api/vault/key`. The server derives ownership from
+   the verified session and returns only that user's record, ignoring owner IDs
+   in the query string. Missing/expired sessions return `401`; a missing key
+   returns `404`. Responses use `Cache-Control: no-store`.
+2. The response contains `userId`, Base64 `kdfSalt`, `kdfParameters`, Base64
+   `wrappedDek`, Base64 `wrappingNonce`, and `cryptoVersion`. The browser confirms
+   the account ID and validates the version, lengths, and derivation parameters.
+3. `unwrapVaultKey` in `public/crypto.mjs` re-derives the wrapping key and uses
+   AES-GCM to unwrap the vault key. A wrong password or modified encrypted data
+   fails authentication. Unlocking uploads no password, authentication secret,
+   or plaintext key: the only request is the authenticated GET.
+4. The recovered AES-256 key is non-exportable, with `encrypt`/`decrypt` usages.
+   `public/vault-state.mjs` holds the live reference in memory. Neither the key
+   nor password is stored in localStorage/sessionStorage or sent to the server.
+
+**Lock vault** drops the key reference while keeping the account signed in.
+Re-enter the password to unlock again. The vault also locks after **five minutes
+without trusted pointer, keyboard, input, or scroll activity**. Local activity
+refreshes only this vault timer; it does not send session keep-alive requests.
+
+Login, `/api/auth/me`, and protected vault responses now include
+`X-Session-Expires-At` (Unix seconds), capped by both idle and absolute server
+limits. The browser uses this hint to lock the vault when the known session
+expires, even if local activity continues. Server-side authorization remains
+mandatory; the header does not grant access or replace expiry checks.
+
+Locking cancels pending unlocks: a delayed network/crypto result cannot restore
+a key after a manual lock, logout, account change, or expiry. Logout locks locally
+before its network request, including when that request fails. Login attempts
+also lock first. Session changes and logout in another tab trigger a lock via
+`BroadcastChannel`; no secrets are broadcast. Focus/session checks provide a
+fallback when that API is unavailable. Each tab otherwise has its own vault lock.
+
+Reloading or leaving the page drops the key; a restored account session starts
+with a locked vault. Timers are backed by timestamp checks on activity, key
+access, focus, and visibility changes, so delayed background callbacks cannot
+revive an expired key. Browser suspension can delay execution: locking is
+application-reference cleanup, not guaranteed physical memory erasure. Previously
+copied keys, JavaScript strings, and crypto-library copies cannot be revoked or
+reliably wiped by JavaScript.
+
+Vault-locking tests cover account-isolated key retrieval,
+non-exportable key recovery, wrong-password/tampering rejection, manual and timed
+locking, expiry without timer callbacks, and cancellation of late unlock results.
+Chrome checks exercise these flows over HTTPS with an accelerated clock,
+including reload, failed logout, cross-tab account changes, and session expiry.
+Tests use temporary databases and do not create demo accounts in the app's data.
+
+### Encrypted Vault Entries
+
+Sign in and unlock the vault to display **Vault entries**. Fill in the title and
+password (required), plus optional website URL, username/email, and notes, then
+click **Create entry**. Entries initially mask their passwords; **Show password**
+reveals one while unlocked. **Edit** loads the form; **Save changes** encrypts a
+new version. **Cancel edit** discards the draft. **Delete** asks for confirmation.
+**Reload entries** discards the current draft and fetches a fresh list.
+
+`public/entry-crypto.mjs` encrypts the entire JSON object
+`{ title, url, username, password, notes }` with the in-memory vault key and
+AES-256-GCM. Every save generates a fresh random 12-byte nonce. The authenticated
+additional data (AAD) is the UTF-8 encoding of:
+
+```text
+JSON.stringify(["vault-item", 1, userId, entryId])
+```
+
+Binding account ID, client-generated UUID v4 entry ID, and format version prevents
+moving valid ciphertext to a different account or entry identity. The browser
+checks GCM authentication before parsing and validating decrypted fields.
+Unsupported formats, wrong keys, swapped records, and modified bytes are rejected.
+Only encrypted data reaches the API and SQLite; all five entry fields remain
+inside the ciphertext. URLs are limited to HTTP/HTTPS and are displayed as text.
+All decrypted content uses `textContent` or form values, without HTML insertion.
+
+| Operation | Request / response |
+| --- | --- |
+| `GET /api/vault/items` | Returns `{ userId, items }` for the session owner only. |
+| `POST /api/vault/items` | Accepts `{ id, ciphertext, nonce, cryptoVersion: 1 }`; returns `201` and `{ userId, item }`. |
+| `PUT /api/vault/items/:id` | Same encrypted body, with matching ID and `If-Match`; returns the saved item. |
+| `DELETE /api/vault/items/:id` | Empty JSON object and `If-Match`; returns `204`. |
+
+Ciphertext and nonces use canonical Base64. Each returned item includes its ID,
+crypto version, creation/update timestamps, and `etag`. Mutations require
+same-origin JSON, a valid session, and `X-CSRF-Token`. Bodies are capped at 24 KiB.
+The session is verified after body parsing, so logout during an upload cannot
+leave a mutation authorized by an earlier session check. SQL queries always
+scope records by the session owner, never a caller-supplied owner ID. Reads and
+responses use `Cache-Control: no-store` and carry the session expiry hint.
+
+Limits are 200 characters for title, 2048 for URL, 320 for username, 1024 for
+password, and 4096 for notes (JavaScript/HTML UTF-16 length). The serialized
+UTF-8 JSON is additionally capped at 16 KiB. The API accepts only ciphertext of
+17–16,400 bytes and 12-byte nonces; plaintext or extra request fields are rejected.
+It cannot inspect encrypted fields, so field validation is performed in the
+browser after encryption/decryption boundaries. Nonce reuse against currently
+stored entries in the same account is also rejected; past nonce history is not
+retained, so fresh secure randomness remains essential.
+
+ETags are SHA-256 digests of the entry ID, format version, nonce, and ciphertext.
+Updates/deletes compare `If-Match` inside a database transaction. Missing revisions
+return `428`, stale revisions `412`, missing/foreign entries `404`, and duplicate
+IDs or nonces `409`. A stale edit stays in the form with a reload instruction;
+it never silently overwrites a newer version. Existing SQLite tables need no
+migration because revisions are derived from encrypted data.
+
+`public/entries.mjs` owns the decrypted list and edit form. Locking, logout,
+account changes, expiry, or page exit clear form values, rendered entries, and
+application references; pending requests are aborted. Responses and crypto
+results are also checked against the active key/account before rendering.
+An encrypted write already accepted by the server may still complete after a
+local abort; unlocking/reloading reads the persisted result. Nothing is stored
+in localStorage/sessionStorage. JavaScript reference cleanup still cannot promise
+physical memory erasure.
+
+Validation: all **63 tests** pass, including independent native AES-GCM comparison,
+AAD/tamper checks, encrypted persistence, account isolation, all mutation guards,
+stale revisions, nonce reuse, and session revocation during an incomplete upload.
+Chrome checks cover create/view/edit/delete over HTTPS, password masking, safe
+text rendering, reload persistence, two-tab edit conflicts, tampered data, and
+plaintext cleanup after manual/inactivity locks, failed logout, and account
+switching. Request bodies and database rows were checked for ciphertext-only
+entry content. Tests use temporary databases.
+
+### Checkpoint 2 Verification
+
+See the [short progress note](docs/CHECKPOINT-2-PROGRESS.md) for the requirement
+mapping, test environment, rubric clarifications, and submission status.
+
+The current working-tree source was tested in an isolated copy with no existing
+application database, dependencies, or npm cache. `npm ci` and all 63 tests passed.
+Both startup scripts and the HTTPS browser flow passed, including persistence
+across a server restart. This checks the pending source snapshot; commit and push
+all source/test/documentation files before relying on the clone instructions.
+
+To repeat the walkthrough with test credentials:
+
+1. Follow **Install and Start**, then accept the local certificate warning.
+2. Register account A. Try an incorrect login/password, then sign in and unlock
+   with the correct master password.
+3. Create an entry, reveal its password, edit its fields, and reload the page.
+   The account session should remain, while the vault starts locked. Unlock and
+   confirm that the edited entry persists.
+4. Stop/restart the server and verify the same persistence. Lock while editing:
+   the list and draft must disappear. Also check the five-minute inactivity lock.
+5. Register/sign in as account B and confirm its vault is separate. Return to A.
+6. Open A's vault in two tabs, edit the same entry in both, and save one. Saving
+   the older edit must report a conflict; reload entries to get the newer data.
+7. Delete the test entry and log out. Protected API requests should return `401`.
+
+The automated suite covers ownership, CSRF, cookie flags, session expiry/replay,
+crypto tampering/AAD, revisions, and pending-work cancellation. The separate
+browser walkthrough was verified in Chrome; it does not run as part of `npm test`.
 
 ### Progress
 
@@ -465,7 +674,20 @@ stores a server-side Argon2id verifier and encrypted key metadata atomically.
 
 **Step 6:** Login, secure server-side sessions, protected account information,
 timeouts, ID rotation, CSRF validation, and logout are implemented. The browser
-restores an existing account session on reload; the vault remains locked.
+restores an existing account session on reload; the vault starts locked.
 
-Next: retrieve and unwrap the encrypted vault key in the browser, then add
-manual locking and inactivity-based vault locking independently of the session.
+**Step 7:** Authenticated vault-key retrieval, browser-side unwrapping, manual
+locking, five-minute inactivity locking, and session/lifecycle cleanup are
+implemented.
+
+**Step 8:** Creating, listing, editing, and deleting encrypted entries is implemented
+end to end, including ownership checks, CSRF, revision conflicts, safe rendering,
+and plaintext cleanup on lock.
+
+**Step 9:** Checkpoint verification and the progress note are complete for the
+current source snapshot. The isolated installation, test suite, browser flow,
+TLS checks, and restart persistence passed.
+
+Before submission: confirm the two rubric interpretations in the progress note,
+then commit/push the pending work. Password generation and MFA remain optional
+later work.

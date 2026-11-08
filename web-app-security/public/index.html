@@ -12,12 +12,12 @@
 		<main>
 				<h1>Secure Password Manager</h1>
 				<p>The development server is running.</p>
-				<p>Create a test account or sign in. Vault-entry features will be added next.</p>
+				<p>Create a test account or sign in, then unlock your encrypted password vault.</p>
 				<section aria-labelledby="login-heading">
 						<h2 id="login-heading">Sign in</h2>
 						<form id="login-form">
 								<p><label for="login-email">Email</label>
-								<input id="login-email" type="email" autocomplete="username" maxlength="254" required></p>
+								<input id="login-email" type="email" autocomplete="username" required></p>
 								<p><label for="login-password">Master password</label>
 								<input id="login-password" type="password" autocomplete="current-password" required></p>
 								<button id="login-button" type="submit" disabled>Sign in</button>
@@ -27,12 +27,47 @@
 						<button id="logout-button" type="button" disabled>Log out</button>
 						<noscript>Enable JavaScript to sign in.</noscript>
 				</section>
+				<section aria-labelledby="vault-heading">
+						<h2 id="vault-heading">Vault</h2>
+						<p>After signing in, enter your master password again to unlock. Locking keeps your account signed in.</p>
+						<form id="unlock-form">
+								<label for="unlock-password">Master password</label>
+								<input id="unlock-password" type="password" autocomplete="current-password" required disabled>
+								<button id="unlock-button" type="submit" disabled>Unlock vault</button>
+						</form>
+						<p id="vault-status" role="status" aria-live="polite">Sign in to unlock your vault.</p>
+						<button id="lock-button" type="button" disabled>Lock vault</button>
+						<p id="vault-policy">The vault locks automatically after inactivity and clears displayed entries.</p>
+				</section>
+				<section id="entries-section" aria-labelledby="entries-heading" hidden>
+						<h2 id="entries-heading">Vault entries</h2>
+						<form id="entry-form">
+								<fieldset id="entry-fields" disabled>
+										<legend>Create or edit a credential</legend>
+										<p><label for="entry-title">Title</label>
+										<input id="entry-title" type="text" autocomplete="off" required></p>
+										<p><label for="entry-url">Website URL</label>
+										<input id="entry-url" type="url" autocomplete="off"></p>
+										<p><label for="entry-username">Username or email</label>
+										<input id="entry-username" type="text" autocomplete="off"></p>
+										<p><label for="entry-password">Password</label>
+										<input id="entry-password" type="password" autocomplete="off" required></p>
+										<p><label for="entry-notes">Notes</label>
+										<textarea id="entry-notes"></textarea></p>
+										<button id="save-entry" type="submit">Create entry</button>
+										<button id="cancel-entry-edit" type="button" disabled>Cancel edit</button>
+								</fieldset>
+						</form>
+						<button id="refresh-entries" type="button" disabled>Reload entries</button>
+						<p id="entry-status" role="status" aria-live="polite"></p>
+						<ul id="entry-list"></ul>
+				</section>
 				<section aria-labelledby="registration-heading">
 						<h2 id="registration-heading">Create an account</h2>
-						<p>Use test credentials with this development certificate. Choose a master password of at least 12 characters.</p>
+						<p>Use test credentials with this development certificate. <span id="password-policy">Choose a master password.</span></p>
 						<form id="registration-form">
 								<p><label for="registration-email">Email</label>
-								<input id="registration-email" type="email" autocomplete="username" maxlength="254" required></p>
+								<input id="registration-email" type="email" autocomplete="username" required></p>
 								<p><label for="registration-password">Master password</label>
 								<input id="registration-password" type="password" autocomplete="new-password" required></p>
 								<p><label for="registration-confirmation">Confirm master password</label>

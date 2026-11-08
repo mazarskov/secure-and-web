@@ -3,9 +3,10 @@ const fs = require('node:fs');
 const https = require('node:https');
 const { openDatabase } = require('./db');
 const { createApp } = require('./app');
+const { server: settings } = require('../config');
 
-const host = '127.0.0.1';
-const port = 3000;
+const host = settings.HOST;
+const port = settings.PORT;
 
 // Initialize storage before creating routes and accepting requests.
 let db;
@@ -20,14 +21,14 @@ try {
 }
 
 // Publicly shared development credentials; keep outside the static web folder.
-const certDirectory = path.join(__dirname, '../certs/dev');
+const certDirectory = path.resolve(__dirname, '..', settings.CERTIFICATE_DIRECTORY);
 let server;
 
 try {
 		server = https.createServer({
-				key: fs.readFileSync(path.join(certDirectory, 'localhost-key.pem')),
-				cert: fs.readFileSync(path.join(certDirectory, 'localhost.pem')),
-				minVersion: 'TLSv1.2',
+				key: fs.readFileSync(path.join(certDirectory, settings.PRIVATE_KEY_FILE)),
+				cert: fs.readFileSync(path.join(certDirectory, settings.CERTIFICATE_FILE)),
+				minVersion: settings.MIN_TLS_VERSION,
 		}, app);
 } catch (error) {
 		db.close();

@@ -1,3 +1,5 @@
+const { public: settings } = require('../config');
+
 function decodeBase64(value, length) {
 		if (typeof value !== 'string') throw new TypeError('Invalid binary field.');
 		const bytes = Buffer.from(value, 'base64');
@@ -11,7 +13,7 @@ function decodeBase64(value, length) {
 function normalizeEmail(value) {
 		if (typeof value !== 'string') throw new TypeError('Invalid email.');
 		const email = value.trim().toLowerCase();
-		if (email.length > 254 || !/^[\x21-\x7e]+$/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+		if (email.length > settings.EMAIL_MAX_CHARACTERS || !/^[\x21-\x7e]+$/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
 				throw new TypeError('Invalid email.');
 		}
 		return email;

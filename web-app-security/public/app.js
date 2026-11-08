@@ -1,3 +1,4 @@
+import { MASTER_PASSWORD_MIN_CHARACTERS, MASTER_PASSWORD_MAX_BYTES, EMAIL_MAX_CHARACTERS } from './settings.mjs';
 import { createKdfMetadata, deriveSecrets, createRegistrationPayload } from './crypto.mjs';
 
 const form = document.querySelector('#derivation-form');
@@ -17,12 +18,16 @@ form.addEventListener('submit', async (event) => {
 		let derived;
 
 		try {
+				if (new TextEncoder().encode(password).length > MASTER_PASSWORD_MAX_BYTES) {
+						status.textContent = 'Your password is too long.';
+						return;
+				}
 				const metadata = createKdfMetadata();
 				// This learning demo computes and discards secrets; it does not register an account.
 				derived = await deriveSecrets(password, metadata.salt, metadata.parameters);
 				status.textContent = 'Derived a 32-byte authentication secret and a non-exportable AES-256 wrapping key. Demo secrets discarded.';
 		} catch {
-				status.textContent = 'Derivation failed. Enter a password of at most 1024 UTF-8 bytes and use a browser with Web Crypto and WebAssembly enabled.';
+				status.textContent = 'Derivation failed. Enter a password and use a browser with Web Crypto and WebAssembly enabled.';
 		} finally {
 				derived?.authenticationSecret.fill(0);
 				derived = null;
@@ -36,6 +41,8 @@ const confirmation = document.querySelector('#registration-confirmation');
 const registrationButton = document.querySelector('#registration-button');
 const registrationStatus = document.querySelector('#registration-status');
 
+document.querySelector('#registration-email').maxLength = EMAIL_MAX_CHARACTERS;
+document.querySelector('#password-policy').textContent = `Choose a master password of at least ${MASTER_PASSWORD_MIN_CHARACTERS} characters.`;
 registrationButton.disabled = false;
 
 registrationForm.addEventListener('submit', async (event) => {
@@ -46,8 +53,8 @@ registrationForm.addEventListener('submit', async (event) => {
 		const password = registrationPassword.value;
 		const matches = password === confirmation.value;
 		const validationError = !matches ? 'Passwords do not match.'
-				: [...password].length < 12 || new TextEncoder().encode(password).length > 1024
-						? 'Use at least 12 characters and at most 1024 UTF-8 bytes.' : null;
+				: [...password].length < MASTER_PASSWORD_MIN_CHARACTERS ? `Use at least ${MASTER_PASSWORD_MIN_CHARACTERS} characters.`
+						: new TextEncoder().encode(password).length > MASTER_PASSWORD_MAX_BYTES ? 'Your password is too long.' : null;
 		registrationPassword.value = '';
 		confirmation.value = '';
 		let payload;

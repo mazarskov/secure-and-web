@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-import { createKdfMetadata, deriveSecrets, KDF_PARAMETERS, createRegistrationPayload, createLoginPayload } from '../public/crypto.mjs';
+import { createKdfMetadata, deriveSecrets, KDF_PARAMETERS, createRegistrationPayload, createLoginPayload, unwrapVaultKey } from '../public/crypto.mjs';
 
 // Run the same bundled JS/WASM as the browser, without a Node-specific loader.
 const require = createRequire(import.meta.url);
@@ -120,4 +120,23 @@ test('login reproduces the registered authentication secret without including va
 		assert.equal(login.authenticationSecret, registration.authenticationSecret);
 		const wrong = await createLoginPayload('student@example.com', 'different password', metadata);
 		assert.notEqual(wrong.authenticationSecret, login.authenticationSecret);
+});
+
+
+test('unwrap helper recovers a usable non-exportable key and rejects wrong passwords or modified data', async () => {
+		const record = await createRegistrationPayload('student@example.com', password);
+		const key = await unwrapVaultKey(password, record);
+		assert.equal(key.extractable, false);
+		assert.deepEqual(key.usages, ['encrypt', 'decrypt']);
+		await assert.rejects(crypto.subtle.exportKey('raw', key));
+		const iv = crypto.getRandomValues(new Uint8Array(12));
+		const plaintext = new TextEncoder().encode('temporary test data');
+		const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM',iv}, key, plaintext);
+		assert.deepEqual(new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv}, key, ciphertext)), plaintext);
+		await assert.rejects(unwrapVaultKey('wrong master password', record));
+		const modified = Buffer.from(record.wrappedDek, 'base64');
+		modified[0] ^= 1;
+		await assert.rejects(unwrapVaultKey(password, {...record,wrappedDek:modified.toString('base64')}));
+		await assert.rejects(unwrapVaultKey(password, {...record,cryptoVersion:2}), /Unsupported/);
+		await assert.rejects(unwrapVaultKey(password, {...record,wrappingNonce:'invalid'}), /metadata/);
 });

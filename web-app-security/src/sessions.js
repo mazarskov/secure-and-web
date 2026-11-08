@@ -1,9 +1,11 @@
 const { randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
 
+const { server: settings } = require('../config');
+
 const COOKIE_NAME = '__Host-session';
 const COOKIE_OPTIONS = { secure: true, httpOnly: true, sameSite: 'strict', path: '/' };
-const IDLE_SECONDS = 15 * 60;
-const ABSOLUTE_SECONDS = 8 * 60 * 60;
+const IDLE_SECONDS = settings.SESSION_IDLE_SECONDS;
+const ABSOLUTE_SECONDS = settings.SESSION_ABSOLUTE_SECONDS;
 const hashId = value => createHash('sha256').update(value).digest('hex');
 const csrfToken = value => createHmac('sha256', value).update('csrf/v1').digest('hex');
 
@@ -35,7 +37,9 @@ function createSessionManager(db, now = () => Math.floor(Date.now() / 1000)) {
 
 		function issue(req, res, user) {
 				const id = randomBytes(32).toString('base64url');
-				rotate(readSessionId(req), id, user.id, now());
+				const time = now();
+				rotate(readSessionId(req), id, user.id, time);
+				res.set('X-Session-Expires-At', String(time + Math.min(IDLE_SECONDS, ABSOLUTE_SECONDS)));
 				res.cookie(COOKIE_NAME, id, COOKIE_OPTIONS);
 				return { user: { id: user.id, email: user.email }, csrfToken: csrfToken(id) };
 		}
@@ -50,6 +54,7 @@ function createSessionManager(db, now = () => Math.floor(Date.now() / 1000)) {
 						return res.status(401).json({ error: 'Authentication required.' });
 				}
 				touch.run(time, session.session_id_hash);
+				res.set('X-Session-Expires-At', String(Math.min(time + IDLE_SECONDS, session.absolute_expiry)));
 				req.auth = {
 						user: { id: session.user_id, email: session.email },
 						csrfToken: csrfToken(id),

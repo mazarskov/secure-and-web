@@ -1,8 +1,9 @@
 const Database = require('better-sqlite3');
 const fs = require('node:fs');
 const path = require('node:path');
+const { server: settings } = require('../config');
 
-const defaultDatabasePath = path.join(__dirname, '../data/password-manager.sqlite');
+const defaultDatabasePath = path.resolve(__dirname, '..', settings.DATABASE_FILE);
 
 function openDatabase(filename = defaultDatabasePath) {
 		fs.mkdirSync(path.dirname(filename), { recursive: true });
