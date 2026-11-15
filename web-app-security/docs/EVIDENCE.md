@@ -30,6 +30,10 @@ arrays are saved in the result. See [Node test reporter documentation](https://n
 [`evidence/latest.json`](evidence/latest.json) is the current generated artifact.
 The verified run contains **113 passing Node tests, 4 passing HTTPS browser tests,
 and a passing anonymous smoke probe**, with no failed/skipped/cancelled/TODO tests.
+The current retained run completed on **15 November 2026 at 16:20:33 EET**
+(14:20:33 UTC), using Node 24.21.0, npm 11.19.0, and Chromium 157.0.8103.51 on
+Windows x64. A separate fresh installation and normal HTTPS startup were also
+verified; see [the progress note](CHECKPOINT-3-PROGRESS.md#latest-verification).
 It records:
 
 - UTC run times, Node/npm/platform/architecture, dependency versions, and browser version.
@@ -87,11 +91,12 @@ source snapshot rather than replacing the case descriptions with a pass count.
 Node integration tests and the anonymous probe use loopback HTTP. The browser
 suite uses HTTPS with the bundled development certificate accepted inside its
 isolated context; this does not establish a production-trusted TLS identity.
-Tests cover the documented routes/payloads on the recorded Windows/Chrome setup,
+Tests cover the documented routes/payloads on the recorded Windows/Chromium setup,
 not all browsers, deployment environments, or possible attacks. The artifact is
 a local verification record, not a signed audit or a production penetration test.
 
 The [report draft](REPORT-DRAFT.md) distinguishes server decryption of its outer
-storage layer from browser decryption of credentials. Final author review and
-formal formatting remain; the separate development-certificate acceptance
-question remains recorded in [the checkpoint plan](CHECKPOINT-3-PLAN.md).
+storage layer from browser decryption of credentials. The complete draft is
+maintained in Markdown with confirmed author details; personal review and final
+submission formatting remain. The separate development-certificate acceptance
+question remains recorded in [the progress note](CHECKPOINT-3-PROGRESS.md#development-certificate-confirmation).

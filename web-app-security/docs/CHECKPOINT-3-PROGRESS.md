@@ -1,5 +1,44 @@
 # Checkpoint 3 progress
 
+## Current status and deliverables
+
+| Checkpoint 3 requirement | Status and submission evidence |
+| --- | --- |
+| Feature-complete application | Registration, login/logout, local vault unlocking/locking, encrypted credential CRUD, persistence, and HTTPS are implemented. Setup and use: [README.MD](../README.MD). |
+| Prepared/parameterized SQL and injection verification | Complete. Nine SQL injection cases and the query audit are documented in [SECURITY-TESTS.md](SECURITY-TESTS.md#sql-injection-audit). |
+| XSS defences | Complete. Safe DOM rendering, URL validation, and enforced CSP; four HTTPS browser cases include independent positive controls. See [browser evidence](SECURITY-TESTS.md#csp-and-xss-browser-verification). |
+| Per-user access control on every operation | Complete. Six two-account cases attempt foreign reads, key/list access, updates, deletes, owner spoofing, and ID collisions. See [access-control evidence](SECURITY-TESTS.md#two-account-access-control-verification). |
+| Secure errors and structured logging | Complete. Generic responses, fixed JSON event fields, request correlation, and secret-exclusion/error tests. See [logging evidence](SECURITY-TESTS.md#structured-logging-and-error-handling). |
+| Security cases with attack vectors, mitigations, and results | Complete. [EVIDENCE.md](EVIDENCE.md), [SECURITY-TESTS.md](SECURITY-TESTS.md), and [latest.json](evidence/latest.json). |
+| Report draft with Introduction, Implementation, Security Analysis, and Conclusion | All four sections are present in [REPORT-DRAFT.md](REPORT-DRAFT.md), including methods, results, limitations, challenges, and lessons. |
+
+## Latest verification
+
+On **15 November 2026**, `npm run test:security` passed **113 Node tests,
+4 HTTPS browser tests, and the anonymous API/log probe**, with zero failed,
+skipped, cancelled, or TODO tests. The retained [evidence](evidence/latest.json)
+records the exact UTC times, commands, dependency/browser versions, and source
+manifest. Installed direct dependencies match the lockfile, and executable
+source hashes are unchanged before/after the run.
+
+A separate fresh source copy passed `npm ci --no-audit --no-fund` followed by
+`npm run test:security`. Normal server startup in that copy also succeeded:
+the page, health endpoint, browser configuration, and Argon2 asset returned
+`200` over TLS 1.3; server-source and certificate-key URLs returned `404`.
+The bundled certificate was explicitly trusted for these local HTTPS probes.
+All accounts, databases, and storage keys used for verification were isolated
+from application data. These results apply to the tested Windows installation
+and Chromium browser.
+
+The tested executable source digest remains:
+
+```text
+529e014e1a0c9789e2bb3fcbf1261a41731b5de76b30c20646daf55ce285b077
+```
+
+Documentation is outside this digest. Rerun `npm run test:security` after changing
+executable inputs; use [EVIDENCE.md](EVIDENCE.md) to reproduce the checks.
+
 ## Encryption architecture finalized
 
 The final choice is the existing hybrid design: browser encryption of entries,
@@ -7,12 +46,6 @@ browser wrapping of the per-user vault key, and independent server storage
 encryption around both encrypted values. The server never receives the master
 password, unwrapped user vault key, or plaintext credential entries through the
 application's normal protocol. Its storage key removes only its outer layer.
-
-The server-only document is marked as an archived, unselected alternative.
-No server-only code or migration was started, and no implementation remains
-blocked on this choice. Existing CSRF, SQL, and CSP work applies to the selected
-design. This follow-up changes documentation only; the last verified results
-remain 97 Node tests and 4 HTTPS browser tests passing.
 
 ## Login and registration CSRF protection
 
@@ -173,61 +206,40 @@ engineering challenges, and lessons. External technical references are primary
 sources; implementation claims are tied to repository documentation and the
 retained evidence artifact.
 
-The current reported run is 9 November 2026 (Tallinn time): **113 Node tests and 4 HTTPS browser tests
-passed**, plus the anonymous probe. The executable source fingerprint still
-matches that run. The evidence package was refreshed after the serialization
-refactor and legacy-removal changes described below. Documentation is outside
-the source fingerprint.
-
 ### Serialization review
-
-The initial serialization review retained legacy support. That compatibility
-decision was subsequently reversed explicitly; see the removal section below.
 
 Entry serialization now opens the outer storage envelope once and reuses the
 browser ciphertext for both the JSON response and ETag hashing. Hash order and
 inputs remain entry ID, crypto version, client nonce, and browser ciphertext.
 Mutation revision checks retain their existing behavior.
 
-Validation at that review: **16 vault-item/storage tests passed**, including stale-revision,
-restart, migration, backup, and rollback cases. The complete evidence package
-then passed with **113 Node tests, 4 HTTPS browser tests, and the anonymous
-probe**; the report draft's timestamp and source digest were refreshed to match.
+Current tests cover stale revisions, restart persistence, fresh encrypted schema
+initialization, rejection of existing unversioned schemas, and missing/wrong-key
+failures. The full evidence package passes with **113 Node tests, 4 HTTPS browser
+tests, and the anonymous probe**.
 
-### Legacy removal and local database reset
+## Submission checklist
 
-Removed version-0 migration, automatic pre-migration backups, and dynamic trigger
-restoration from `openDatabase`. A new/empty database creates the current schema
-directly. An existing unversioned schema is rejected before key creation or
-schema changes; current encrypted databases still reopen normally.
-
-Storage tests now seed current encrypted records directly. Replaced obsolete
-migration/rollback cases with fresh-schema persistence and rejection-without-data-
-changes checks. Database, storage, and vault-item suites pass **22 focused tests**.
-Updated setup/design/report/evidence documentation to match the new policy.
-The complete evidence package then passed **113 Node tests, 4 HTTPS browser
-tests, and the anonymous probe**; its source digest matches the current code.
-
-Deleted the generated `data/password-manager.sqlite`, `-wal`, and `-shm` files.
-The data directory is empty and the private server storage key is retained.
-The application was not started against that directory afterward, leaving
-database regeneration for the requested manual test.
-
-### Finalization checklist
-
-- Review the draft.
-- Transfer the content to an [official TalTech School of IT template](https://taltech.ee/en/thesis-and-graduation-it).
+- [x] Review the implementation against every checkpoint 3 requirement.
+- [x] Verify setup/use instructions, a fresh dependency installation, normal
+  HTTPS startup, and the complete isolated security suite.
+- [x] Include the progress note, report draft, detailed security cases, and
+  retained machine-readable evidence in the checkpoint materials.
+- [x] Check local documentation links and the existing incremental commit history.
+- [x] Confirm and add the report's author details: Maksim Azarskov, 251668IVCM.
+- [ ] Review the report's account of personal experience and lessons before
+  handing it in.
+- [x] Maintain the full checkpoint 3 report draft in [REPORT-DRAFT.md](REPORT-DRAFT.md)
+  with author details, the four required sections, tables, and references.
+- [ ] Apply the [TalTech School of IT formatting guidance](https://taltech.ee/en/thesis-and-graduation-it)
+  when preparing the final report for submission.
   The [guidelines approved 11 August 2025](https://haldus.taltech.ee/sites/default/files/2025-08/School%20of%20IT_Guidelines%20for%20writing%20and%20formatting%20a%20thesis.pdf)
   specify A4, 2.5 cm top/bottom and 3 cm side margins, Times New Roman 12 pt,
   1.5 line spacing, justified paragraphs, and 12 pt paragraph spacing after.
-  Apply their heading, reference, and page-number formatting in the final file.
-  The course specification sets the four sections and no page-count limit;
-  this Markdown content draft does not itself establish layout compliance.
-- Check the final export for readable tables, working references, and the four
+  Apply the required heading, reference, caption, and page-number formatting.
+  The course specification sets the four sections and no page-count limit.
+- [x] Check the Markdown draft for readable tables, working references, and the four
   required sections. Keep recorded results tied to their source digest; rerun
   `npm run test:security` if executable inputs change.
-- Perform the final clean-install/run and checkpoint checklist review, including
-  setup/use documentation, feature completeness, required deliverables, and
-  meaningful commits. No new clean-install claim is made by this draft step.
-- Retain the separate lecturer confirmation about the bundled development
-  certificate. Do not describe the public development key as a deployment key.
+- [x] Record the updated checkpoint documents, Markdown report draft, and evidence in a
+  meaningful checkpoint commit.

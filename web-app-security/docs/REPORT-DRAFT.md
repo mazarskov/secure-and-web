@@ -1,10 +1,24 @@
 # Secure Web Password Manager — Checkpoint 3 Report Draft
 
-Content draft for the four sections required by [Project.pdf, §1.3](../Project.pdf).
-The implementation and results below describe the source snapshot recorded on
-9 November 2026 (Tallinn time) in [the security evidence artifact](evidence/latest.json).
-Author details, final review, and formatting in the official TalTech template
-remain to be completed before submission.
+- **Author:** Maksim Azarskov
+- **Student code:** 251668IVCM
+- **Course:** ICS0027 Web Application Security, 2026/2027 autumn semester
+- **Lecturer:** Ali Ghasempour
+- **Report date:** 15 November 2026
+
+This draft covers the four sections required by [Project.pdf, §1.3](../Project.pdf).
+The implementation and results describe the source snapshot recorded on
+15 November 2026 (Tallinn time) in [the security evidence artifact](evidence/latest.json).
+The report is maintained in this Markdown file for review and version control.
+Personal review and final submission formatting remain before hand-in.
+
+Contents:
+
+- [1. Introduction](#1-introduction)
+- [2. Implementation](#2-implementation)
+- [3. Security Analysis](#3-security-analysis)
+- [4. Conclusion](#4-conclusion)
+- [References](#references)
 
 ## 1. Introduction
 
@@ -39,6 +53,10 @@ certificate are outside the demonstrated result.
 
 ## 2. Implementation
 
+This section explains the application components, cryptographic key roles,
+authentication and session flows, and request/display protections. Table 1
+summarizes the responsibilities of the main components.
+
 ### 2.1. Components and data flow
 
 The application uses vanilla HTML, CSS, and JavaScript for the browser interface,
@@ -46,6 +64,8 @@ Node.js and Express for the HTTPS server, and SQLite through `better-sqlite3`
 for persistence. Browser cryptography uses the Web Crypto API and a self-hosted
 Argon2 WebAssembly bundle. The server uses the native `argon2` package for
 authentication-secret verification and Node cryptography for storage encryption.
+
+Table 1. Application components and responsibilities.
 
 | Component | Responsibility |
 | --- | --- |
@@ -99,7 +119,9 @@ including the duplicate-registration response.
 
 ### 2.3. Vault keys and hybrid encryption
 
-Three key roles must be distinguished:
+Three key roles must be distinguished, as summarized in Table 2.
+
+Table 2. Encryption keys and their roles.
 
 | Key | Origin and location | Purpose |
 | --- | --- | --- |
@@ -201,12 +223,18 @@ These choices support investigation while avoiding sensitive-data leakage.
 
 ## 3. Security Analysis
 
+This section examines the protection boundaries, attempted attacks, observed
+test results, and remaining risks. Table 3 summarizes the principal threat
+scenarios and the exposure that remains after applying the implemented controls.
+
 ### 3.1. Threat model and protection boundaries
 
 The relevant attackers include unauthenticated callers, malicious account
 holders, external sites attempting CSRF, injected scripts, and thieves obtaining
 database files. Browser/device compromise and server compromise are considered
 limitations of the confidentiality boundary rather than assumed impossible.
+
+Table 3. Threat scenarios and remaining exposure.
 
 | Scenario | Protection and remaining exposure |
 | --- | --- |
@@ -233,15 +261,23 @@ before and after testing connect the result to the actual working-tree files,
 including uncommitted changes; the recorded baseline commit alone does not
 identify the tested implementation.
 
-The run completed on **9 November 2026 at 00:46:21 EET**
-(8 November at 22:46:21 UTC), using Windows x64,
-Node.js **24.21.0**, npm **11.19.0**, and Chrome **156.0.8078.81**.
+The run completed on **15 November 2026 at 16:20:33 EET**
+(15 November at 14:20:33 UTC), using Windows x64,
+Node.js **24.21.0**, npm **11.19.0**, and Chromium **157.0.8103.51**.
 All **113 Node tests and four HTTPS browser tests passed**, with zero failed,
 skipped, cancelled, or TODO tests. The anonymous probe also passed: health
 returned `200`, and an unauthenticated vault read returned a generic `401`
 with `no-store`, CSP, and matching response/log request identifiers. That probe
 and the Node integration tests use loopback HTTP; the browser suite exercises
 HTTPS. Installed direct dependency versions matched the lockfile.
+
+A separate fresh source copy passed `npm ci --no-audit --no-fund` and the full
+security command. Normal application startup then served the page, health
+endpoint, browser configuration, and Argon2 asset successfully over TLS 1.3.
+Requests for server source and the certificate private key returned `404`.
+The HTTPS probes explicitly trusted the bundled local development certificate;
+they do not establish a publicly trusted deployment identity. Verification used
+isolated databases and keys rather than application data.
 
 The tested source digest is:
 
@@ -251,8 +287,10 @@ The tested source digest is:
 
 The [evidence package](EVIDENCE.md) explains reproduction and scope. Detailed
 vectors and observed results are recorded in [SECURITY-TESTS.md](SECURITY-TESTS.md).
-The following groups describe coverage within the totals above; they are not
+Table 4 describes coverage within the totals above; its groups are not
 additional independent test totals.
+
+Table 4. Security test groups and observed results.
 
 | Area | Attempt and observed result |
 | --- | --- |
@@ -272,7 +310,7 @@ same protections still allow intended functionality.
 
 ### 3.3. Limitations and residual risks
 
-The results establish the documented behavior on one Windows/Chrome setup;
+The results establish the documented behavior on the tested Windows/Chromium setup;
 they do not establish universal browser compatibility, exhaustive attack
 coverage, or an independent penetration test. The cryptographic composition
 and custom envelope formats have automated tests but no external security
@@ -341,7 +379,10 @@ consideration.
 
 ## References
 
-External references accessed 8 November 2026. Repository links identify the
+Technical references were accessed on 8 November 2026; TalTech formatting
+guidance and the course specification were checked on 15 November 2026.
+The final submission should follow the School of IT formatting guidance [9]
+and the course's four required report sections [1]. Repository links identify the
 project requirements, implementation documentation, and retained test evidence.
 
 1. Course project specification, [Project.pdf](../Project.pdf), §§1.3, 4.2–4.4.

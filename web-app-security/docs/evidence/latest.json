@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "startedAt": "2026-11-08T22:46:09.111Z",
+  "startedAt": "2026-11-15T14:20:22.047Z",
   "passed": true,
   "environment": {
     "node": "24.21.0",
@@ -188,7 +188,7 @@
         "sha256": "9519c5cbab2037d6d4adf78c03309ea8dc6d1a618ac4da8520d799f80a74689d"
       }
     ],
-    "baselineCommit": "d6a62252391eb9a076d8c28c50f67b134bd92426"
+    "baselineCommit": "57c7c068587beaebb615357d2828fcbb875da587"
   },
   "dependencies": [
     {
@@ -251,7 +251,7 @@
         "test/vault-state.test.mjs"
       ],
       "exitCode": 0,
-      "durationMs": 5005,
+      "durationMs": 4756,
       "passed": true,
       "counts": {
         "tests": 113,
@@ -271,7 +271,7 @@
         "browser-tests/security.cjs"
       ],
       "exitCode": 0,
-      "durationMs": 6992,
+      "durationMs": 5949,
       "passed": true,
       "counts": {
         "tests": 4,
@@ -281,7 +281,7 @@
         "skipped": 0,
         "todo": 0
       },
-      "browserVersion": "156.0.8078.81"
+      "browserVersion": "157.0.8103.51"
     }
   ],
   "smoke": {
@@ -295,11 +295,11 @@
     "headers": {
       "contentSecurityPolicy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; worker-src 'none'",
       "cacheControl": "no-store",
-      "requestId": "b439a7f2-d5ff-4d77-a07a-3bedea82028a"
+      "requestId": "035d2063-7f91-4b72-8209-2a6ded33e2f1"
     },
     "event": {
-      "timestamp": "2026-11-08T22:46:21.444Z",
-      "requestId": "b439a7f2-d5ff-4d77-a07a-3bedea82028a",
+      "timestamp": "2026-11-15T14:20:33.022Z",
+      "requestId": "035d2063-7f91-4b72-8209-2a6ded33e2f1",
       "event": "vault.items.list",
       "outcome": "denied",
       "status": 401,
@@ -313,5 +313,5 @@
     "installedDirectDependenciesMatchLock": true,
     "sourceUnchanged": true
   },
-  "finishedAt": "2026-11-08T22:46:21.469Z"
+  "finishedAt": "2026-11-15T14:20:33.041Z"
 }

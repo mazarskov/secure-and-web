@@ -146,4 +146,4 @@ hashes and environment details; see the [evidence package](docs/EVIDENCE.md).
 - [Configuration, troubleshooting, recovery, and logs](docs/OPERATIONS.md).
 - [Checkpoint 3 report draft](docs/REPORT-DRAFT.md).
 - [Checkpoint 2 verification](docs/CHECKPOINT-2-PROGRESS.md).
-- [Checkpoint 3 progress](docs/CHECKPOINT-3-PROGRESS.md) and [remaining plan](docs/CHECKPOINT-3-PLAN.md).
+- [Checkpoint 3 progress, verification, and submission checklist](docs/CHECKPOINT-3-PROGRESS.md).

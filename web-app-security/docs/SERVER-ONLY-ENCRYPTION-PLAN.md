@@ -3,7 +3,7 @@
 Status: **not selected**. The final decision is to retain the implemented hybrid
 design: browser encryption plus independent server storage encryption. No part of
 this server-only migration was implemented, and none of its steps are pending.
-See [DESIGN.md](DESIGN.md) and [CHECKPOINT-3-PLAN.md](CHECKPOINT-3-PLAN.md) for the
+See [DESIGN.md](DESIGN.md) and [CHECKPOINT-3-PROGRESS.md](CHECKPOINT-3-PROGRESS.md) for the
 active architecture and work plan. The original comparison below is retained
 only as a historical record of the alternative considered.
 
