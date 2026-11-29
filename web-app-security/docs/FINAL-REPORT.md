@@ -32,7 +32,7 @@ The browser uses the wrapping key to protect a random 256-bit per-user data-encr
 
 Before writing to SQLite, the server applies a second AES-256-GCM layer to each browser-encrypted entry and each already-wrapped vault key. Its separate 256-bit storage key and random nonce protect the outer envelope, whose additional authenticated data binds the record type, account, record ID, browser nonce, and format version. On reads, the server authenticates and removes its storage layer. The browser unwraps the vault key at local unlock and uses it to decrypt the credentials. This implements server-side encryption at rest as described in §4.2 [1]. The normal protocol keeps the master password, unwrapped vault key, and plaintext credentials in the browser. [Storage encryption code](../src/storage-crypto.js)
 
-**Table 1. Data retained by SQLite.**
+**Table 1. Data retained in the vault database.**
 
 | Table | Data retained |
 | --- | --- |
@@ -50,7 +50,7 @@ The per-IP login limit counts requests. A separate SQLite counter tracks failed 
 
 Registration requires at least 12 Unicode code points and at most 1,024 UTF-8 bytes in the browser. The server receives the derived authentication secret, which prevents it from independently verifying the original password length. Login returns the same generic failure for an unknown email or incorrect secret. Unknown accounts receive same-shaped derivation parameters and undergo verification against a dummy Argon2id hash. Rate limits and concurrency caps bound registration and login work.
 
-Successful login rotates the presented session and sets a random session ID in the `__Host-session` cookie. The cookie uses `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/`, with no `Domain` attribute. The server enforces 15 minutes of inactivity and an eight-hour absolute lifetime. Logout revokes the session. TLS 1.2 or newer protects transport, with the bundled self-signed certificate limited to local demonstration.
+Successful login rotates the presented session and sets a random session ID in the `__Host-session` cookie. The cookie uses `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/`, with no `Domain` attribute. The server enforces 15 minutes of inactivity and an eight-hour absolute lifetime. Each session requires a matching grant in a separate runtime database. Logout removes that grant, so restoring an older vault backup cannot reactivate the session. TLS 1.2 or newer protects transport, with the bundled self-signed certificate limited to local demonstration.
 
 Registration and login require a CSRF token tied to a temporary pre-authentication cookie. Login rechecks the token after asynchronous password verification, then issues the account session and consumes the temporary session in the same synchronous step. Authenticated writes and logout require a token bound to the authenticated session. State-changing requests also require a matching origin and JSON content type [5].
 
