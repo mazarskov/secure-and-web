@@ -7,6 +7,10 @@ Implemented: registration/login/logout, encrypted credential CRUD, password
 masking, automatic vault locking, per-user access controls, CSRF protection, CSP,
 and structured security logs. Password generation and MFA remain optional future work.
 
+The HTTPS server keeps redacted audit events in `logs/audit/` for up to seven
+UTC dates, capped at ten 1 MiB files. It also writes the same events to the
+console. [Retention and recovery](docs/OPERATIONS.md#security-logs).
+
 ## Run locally
 
 Requirements: Node.js **22 or newer** with npm, Git, and a browser supporting
@@ -18,19 +22,26 @@ are unavailable; see [troubleshooting](docs/OPERATIONS.md#troubleshooting).
 git clone https://github.com/mazarskov/secure-and-web
 cd secure-and-web/web-app-security
 npm ci
-npm start
 ```
+
+For a new vault, follow the [one-time key setup](docs/OPERATIONS.md#database-and-server-key-recovery),
+run `npm run db:init` once, then run `npm start`. For an existing installation,
+start with the original database and storage key. Disaster recovery uses
+`npm run db:restore -- <snapshot-file>` before startup.
+The demo uses `.demo-secrets/web-app-security/server-storage.key` at the
+repository root. You can override the path with `STORAGE_KEY_FILE`.
 
 Open **<https://127.0.0.1:3000>**. Accept the self-signed certificate warning for
 this local demo. The bundled certificate/key are intentionally public; use test
-credentials. No certificate-generation tools or environment variables are needed.
+credentials. The demo certificate comes with the checkout.
 [Certificate details and regeneration](certs/dev/README.md).
 
 Use `npm run dev` for automatic server restarts. Press `Ctrl+C` to stop the server
 and let it close SQLite. [Shutdown behavior](docs/OPERATIONS.md#server-shutdown)
 Health check: <https://127.0.0.1:3000/api/health> returns `{"status":"ok"}`.
-SQLite and its schema are initialized automatically; no separate database server
-is required. Dependency versions are recorded in `package-lock.json`.
+Normal startup requires an initialized SQLite database. A missing database
+volume stops the server before it accepts requests. Dependency versions are
+recorded in `package-lock.json`.
 
 ## Use the app
 
@@ -55,11 +66,9 @@ The final design is **hybrid encryption**:
   and already-wrapped vault key before SQLite storage, removing only its own layer
   on reads. The master password and unwrapped vault key stay in the browser.
 
-Defaults: database `data/password-manager.sqlite`; private server storage key
-`secrets/server-storage.key`, generated on first startup. Both directories are
-ignored by Git. **Preserve the original server key with a matching database
-backup**: the database cannot be reopened without it, even with the master
-password. Never commit the storage key or overwrite it to rotate keys.
+The database defaults to `data/password-manager.sqlite`. Its server key lives
+outside the application folder. Back up the key separately from SQLite.
+Exclude `.demo-secrets/` when archiving the whole repository directory.
 [Backup and recovery instructions](docs/OPERATIONS.md#database-and-server-key-recovery).
 
 | Table | Stores |
@@ -68,6 +77,7 @@ password. Never commit the storage key or overwrite it to rotate keys.
 | `vault_keys` | Per-user encrypted vault key, KDF metadata, nonce, format version. |
 | `vault_items` | Owner-linked encrypted entries, nonce, version, timestamps. |
 | `sessions` | Hashed session IDs, owner, activity times, absolute expiry. |
+| `login_throttle` | Keyed account identifiers and expiry times for login failures and cooldowns. |
 
 ### Table schemas
 
@@ -116,6 +126,14 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS vault_items_user_id ON vault_items(user_id);
 CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(absolute_expiry);
+
+CREATE TABLE IF NOT EXISTS login_throttle (
+		account_key BLOB NOT NULL,
+		expires_at INTEGER NOT NULL,
+		is_cooldown INTEGER NOT NULL CHECK (is_cooldown IN (0, 1))
+) STRICT;
+CREATE INDEX IF NOT EXISTS login_throttle_account ON login_throttle(account_key, is_cooldown, expires_at);
+CREATE INDEX IF NOT EXISTS login_throttle_expiry ON login_throttle(expires_at);
 ```
 
 </details>
@@ -130,9 +148,9 @@ changing it requires a migration. [Configuration reference](docs/OPERATIONS.md#c
 ## Tests
 
 ```bash
-npm test                            # 116 Node tests
+npm test                            # Node tests
 npx playwright install chromium     # only needed for browser tests
-npm run test:browser                 # 4 HTTPS browser tests
+npm run test:browser                 # HTTPS browser tests
 ```
 
 Tests use temporary databases/keys and do not require a running app server.

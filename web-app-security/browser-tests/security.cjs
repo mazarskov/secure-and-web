@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const https = require('node:https');
 const { chromium } = require('playwright');
-const { openDatabase } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
 const { createApp } = require('../src/app');
 const { server: settings } = require('../config');
 
@@ -38,7 +38,7 @@ async function withApp({ bypassCSP = false } = {}, work) {
 		let server;
 		let context;
 		try {
-				db = openDatabase(path.join(directory, 'test.sqlite'));
+				db = openTestDatabase(directory);
 				const app = createApp(db, { writeSecurityLog: () => {} });
 				const externalHits = [];
 				const certificateDirectory = path.resolve(__dirname, '..', settings.CERTIFICATE_DIRECTORY);
@@ -128,6 +128,42 @@ async function registerAndUnlock(page) {
 async function fillEntry(page, entry) {
 		for (const [field, value] of Object.entries(entry)) await page.locator(`#entry-${field}`).fill(value);
 }
+
+async function retrySave(disconnectAfterCommit) {
+		await withApp({}, async ({ page, db }) => {
+				await registerAndUnlock(page);
+				const entry = {title:'Lost receipt', url:'', username:'fixture', password:'fixture password', notes:'one save'};
+				await fillEntry(page, entry);
+				const bodies = [];
+				await page.route('**/api/vault/items', async route => {
+						if (route.request().method() !== 'POST') return route.continue();
+						bodies.push(route.request().postData());
+						if (bodies.length > 1) return route.continue();
+						if (disconnectAfterCommit) assert.equal((await route.fetch()).status(), 201);
+						await route.abort('connectionreset');
+				});
+				await page.locator('#save-entry').click();
+				await page.waitForFunction(() => !document.querySelector('#entry-fields').disabled);
+				assert.equal(bodies.length, 1);
+				assert.equal(db.prepare('SELECT count(*) AS n FROM vault_items').get().n, disconnectAfterCommit ? 1 : 0);
+				if (!disconnectAfterCommit) {
+						entry.notes = 'edited while offline';
+						await page.locator('#entry-notes').fill(entry.notes);
+				}
+				await page.locator('#save-entry').click();
+				await page.waitForFunction(() => !document.querySelector('#entry-fields').disabled);
+				assert.equal(db.prepare('SELECT count(*) AS n FROM vault_items').get().n, 1);
+				assert.equal(bodies.length, 2);
+				assert.equal(bodies[0], bodies[1]);
+				assert.match(await page.locator('#entry-status').textContent(), disconnectAfterCommit ? /previous save was confirmed/i : /saved on retry/i);
+				await page.reload();
+				await unlock(page);
+				await assertLiteralRow(page, entry);
+		});
+}
+
+test('retrying Save after a lost committed response yields one decryptable entry', {timeout:40000}, () => retrySave(true));
+test('retrying a disconnected create applies an edited draft to one entry', {timeout:40000}, () => retrySave(false));
 
 async function assertLiteralRow(page, entry) {
 		await page.waitForFunction(title => document.querySelector('#entry-list h3')?.textContent === title, entry.title);

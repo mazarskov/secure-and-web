@@ -4,6 +4,8 @@ const { randomBytes, createHmac } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const { normalizeEmail, decodeBase64, sameOriginJson } = require('./auth-input');
 const { auditOperation, setSecurityContext } = require('./security-log');
+const { createLoginThrottle } = require('./login-throttle');
+const { getStorage } = require('./db');
 
 const { server: settings, protocol: { KDF_PARAMETERS } } = require('../config');
 
@@ -11,18 +13,35 @@ const { server: settings, protocol: { KDF_PARAMETERS } } = require('../config');
 const dummyVerifier = argon2.hash(Buffer.alloc(32), { type: argon2.argon2id, ...settings.AUTH_HASH_OPTIONS })
 		.then(value => ({ value }), error => ({ error }));
 
-function createAuthenticationRouter(db, sessions, preAuth) {
+function createAuthenticationRouter(db, sessions, preAuth, now = () => Math.floor(Date.now() / 1000)) {
 		const router = express.Router();
 		const decoyKey = randomBytes(32);
 		let activeVerifications = 0;
 		const findUser = db.prepare('SELECT id, email, auth_verifier FROM users WHERE email = ?');
+		const throttle = createLoginThrottle(db);
+		const { loginAccountKey } = getStorage(db);
+		const limitMessage = { error: 'Too many authentication requests. Try again later.' };
+		function rejectCooldown(res, seconds) {
+				return res.set('Retry-After', String(seconds)).status(429).json(limitMessage);
+		}
+		// Another verification can finish during Argon2. Check the cooldown and issue
+		// the session under one SQLite write lock, including across server instances.
+		const finishLogin = db.transaction((req, res, user, account) => {
+				const remaining = throttle.retryAfter(account, now());
+				if (remaining) return { remaining };
+				const current = findUser.get(user.email);
+				if (!current || current.id !== user.id || current.auth_verifier !== user.auth_verifier) return {};
+				const session = sessions.issue(req, res, current);
+				throttle.clear(account);
+				return { session };
+		}).immediate;
 		const findParameters = db.prepare(`
 				SELECT kdf_salt, kdf_parameters FROM vault_keys
 				JOIN users ON users.id = vault_keys.user_id WHERE email = ?
 		`);
 		const limiter = limit => rateLimit({
 				windowMs: settings.RATE_LIMIT_WINDOW_MS, limit, standardHeaders: 'draft-8', legacyHeaders: false,
-				message: { error: 'Too many authentication requests. Try again later.' },
+				message: limitMessage,
 		});
 
 		router.get('/parameters', auditOperation('auth.parameters'), limiter(settings.PARAMETER_REQUESTS), async (req, res) => {
@@ -52,37 +71,42 @@ function createAuthenticationRouter(db, sessions, preAuth) {
 				} finally {
 						if (req.body && typeof req.body === 'object') delete req.body.authenticationSecret;
 				}
-				if (activeVerifications >= settings.MAX_LOGIN_VERIFICATIONS) {
-						secret.fill(0);
-						return res.set('Retry-After', String(settings.BUSY_RETRY_SECONDS)).status(503).json({ error: 'Authentication is busy. Try again shortly.' });
-				}
-				activeVerifications += 1;
+				let verifying = false;
 				try {
+						const account = loginAccountKey(email);
+						const remaining = throttle.retryAfter(account, now());
+						if (remaining) return rejectCooldown(res, remaining);
+						if (activeVerifications >= settings.MAX_LOGIN_VERIFICATIONS) {
+								return res.set('Retry-After', String(settings.BUSY_RETRY_SECONDS)).status(503).json({ error: 'Authentication is busy. Try again shortly.' });
+						}
+						activeVerifications += 1;
+						verifying = true;
 						const user = findUser.get(email);
 						setSecurityContext(req, { accountId: user?.id ?? null });
 						const dummy = await dummyVerifier;
 						if (dummy.error) throw dummy.error;
 						const verified = await argon2.verify(user?.auth_verifier ?? dummy.value, secret);
 						if (!user || !verified) {
-								setSecurityContext(req, { reason: 'credentials_invalid' });
-								return res.status(401).json({ error: 'Invalid email or master password.' });
-						}
-						// Recheck after asynchronous verification in case the account was removed meanwhile.
-						const current = findUser.get(email);
-						if (!current || current.id !== user.id || current.auth_verifier !== user.auth_verifier) {
+								const wait = throttle.recordFailure(account, now());
+								if (wait) return rejectCooldown(res, wait);
 								setSecurityContext(req, { reason: 'credentials_invalid' });
 								return res.status(401).json({ error: 'Invalid email or master password.' });
 						}
 						// Verification yields while another login can consume the token or it can expire.
 						return preAuth.requireToken(req, res, () => {
-								const result = sessions.issue(req, res, user);
+								const result = finishLogin(req, res, user, account);
+								if (result.remaining) return rejectCooldown(res, result.remaining);
+								if (!result.session) {
+										setSecurityContext(req, { reason: 'credentials_invalid' });
+										return res.status(401).json({ error: 'Invalid email or master password.' });
+								}
 								preAuth.consume(req, res);
-								res.json(result);
+								res.json(result.session);
 						});
 				} catch (error) {
 						next(error);
 				} finally {
-						activeVerifications -= 1;
+						if (verifying) activeVerifications -= 1;
 						secret.fill(0);
 				}
 		});

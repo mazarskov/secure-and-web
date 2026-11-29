@@ -1,5 +1,6 @@
 const { randomBytes, createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const { setSecurityContext } = require('./security-log');
+const { attachSessionAuthority } = require('./session-authority');
 
 const { server: settings } = require('../config');
 
@@ -19,8 +20,10 @@ function readSessionId(req) {
 }
 
 function createSessionManager(db, now = () => Math.floor(Date.now() / 1000)) {
+		attachSessionAuthority(db);
 		const find = db.prepare(`
 				SELECT sessions.*, users.email FROM sessions
+				JOIN auth_runtime.live_grants USING (session_id_hash)
 				JOIN users ON users.id = sessions.user_id WHERE session_id_hash = ?
 		`);
 		const remove = db.prepare('DELETE FROM sessions WHERE session_id_hash = ?');

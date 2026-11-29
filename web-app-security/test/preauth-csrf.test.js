@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const argon2 = require('argon2');
-const { openDatabase } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
 const { createApp } = require('../src/app');
 const { createPreAuthCsrf } = require('../src/preauth-csrf');
 const { server: settings, protocol: { KDF_PARAMETERS } } = require('../config');
@@ -31,7 +31,7 @@ async function stop() {
 
 beforeEach(async () => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'preauth-csrf-'));
-		db = openDatabase(path.join(directory, 'test.sqlite'));
+		db = openTestDatabase(directory);
 		time = 1800000000;
 		const verifier = await argon2.hash(Buffer.from(secret, 'base64'), { type: argon2.argon2id, ...settings.AUTH_HASH_OPTIONS });
 		db.prepare('INSERT INTO users (id, email, auth_verifier) VALUES (?, ?, ?)').run('user-1', 'student@example.com', verifier);

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const https = require('node:https');
 const { openDatabase } = require('./db');
 const { createApp } = require('./app');
+const { createAuditLog } = require('./audit-files');
 const { server: settings } = require('../config');
 
 const host = settings.HOST;
@@ -12,7 +13,9 @@ const shutdownGraceMs = 5000;
 // Initialize storage before creating routes and accepting requests.
 let db;
 let app;
+let auditLog;
 function closeDatabase() {
+		auditLog?.close();
 		if (!db?.open) return;
 		try {
 				db.close();
@@ -24,10 +27,10 @@ function closeDatabase() {
 
 try {
 		db = openDatabase();
-		app = createApp(db);
+		app = createApp(db, { writeSecurityLog: line => auditLog.write(line) });
 } catch {
 		closeDatabase();
-		console.error('Unable to initialize application. Check the database and original server storage key.');
+		console.error('Unable to initialize application. Check the database mount, runtime directory and original storage key. Use npm run db:init only for a new installation.');
 		process.exit(1);
 }
 
@@ -96,5 +99,6 @@ if (process.platform === 'win32') shutdownSignals.push('SIGBREAK');
 for (const signal of shutdownSignals) process.on(signal, () => shutdown(signal));
 
 server.listen(port, host, () => {
+		auditLog = createAuditLog();
 		console.log(`Server running at https://${host}:${port}`);
 });

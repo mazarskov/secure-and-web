@@ -77,6 +77,11 @@ session is created by registration.
 
 ## 5. Authentication and session plan
 
+The HTTPS app requires matching session ID hashes in the vault database and a
+separate live grant database. Revoked grants stay revoked when a vault-only
+snapshot is restored. The supported restore command also discards every session
+row before publishing the restored vault. [Recovery procedure](OPERATIONS.md#database-and-server-key-recovery)
+
 - **Login:** Request the account's public KDF metadata; derive keys locally; submit the authentication secret over HTTPS; backend verifies its stored salted hash and issues a **new**, unpredictable, opaque server-side session ID. Generic errors, rate limiting, and consistent handling of nonexistent accounts reduce enumeration and brute-force attacks.
 - **Cookies (HTTPS deployment):** `__Host-session` with `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`, no persistent client-side token storage.
 - **Expiry and fixation:** Enforce an illustrative 15-minute idle and 8-hour absolute session timeout **on the server**, rotate the session ID after login or privilege change and invalidate the previous ID; revoke on logout. Keep the vault locked after 5 minutes of inactivity, independently of the account session.
@@ -204,8 +209,11 @@ AAD binds record kind, owner, record ID, client nonce, and client format version
 API responses contain the inner browser ciphertext after server-layer decryption.
 A client-wrapped DEK remains 48 bytes on the API and becomes 80 bytes at rest.
 
-The server key is generated into the ignored private path configured by
-`STORAGE_KEY_FILE`, outside `public/` and separate from the database. Startup
+The demo reads its pre-provisioned key from the repository's ignored
+`.demo-secrets/web-app-security/` directory. An absolute `STORAGE_KEY_FILE`
+path selects another location, including a read-only secret mount. The file
+must reside outside the application and database directories, including
+resolved paths. Startup
 refuses missing/wrong keys for encrypted databases. Database and key backups
 must be restored together; replacing a key file is not a rotation procedure.
 New databases are initialized directly at storage version 1. Existing version-0
@@ -216,7 +224,8 @@ rotation is a future maintenance workflow, not currently automated.
 ## Security logging and errors
 
 `src/security-log.js` assigns server-generated request IDs and writes allowlisted
-JSON request security events to stdout. Route labels and fixed reasons describe
+JSON request security events. The HTTPS server writes the same line to stdout
+and a rotating file under `logs/audit/`. Route labels and fixed reasons describe
 auth/vault outcomes without raw URLs, bodies, headers, secrets, or exceptions.
 The direct socket supplies the source address; account IDs come from server
 resolution. Successful static/health requests are omitted. Tests inject writers

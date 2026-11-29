@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const argon2 = require('argon2');
-const { openDatabase, getStorage } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
+const { getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
 const { preAuthHeaders } = require('../test-support/preauth');
 
@@ -14,19 +15,26 @@ let directory;
 let origin;
 let parameters;
 
-beforeEach(async () => {
-		({ KDF_PARAMETERS: parameters } = await import('../public/crypto.mjs'));
-		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'password-manager-registration-'));
-		db = openDatabase(path.join(directory, 'test.sqlite'));
+async function start() {
+		db = openTestDatabase(directory);
 		server = createApp(db, { writeSecurityLog: () => {} }).listen(0, '127.0.0.1');
 		await new Promise(resolve => server.once('listening', resolve));
 		origin = `http://127.0.0.1:${server.address().port}`;
-});
+}
 
-afterEach(async () => {
+async function stop() {
 		server.closeAllConnections();
 		await new Promise(resolve => server.close(resolve));
 		db.close();
+}
+
+beforeEach(async () => {
+		({ KDF_PARAMETERS: parameters } = await import('../public/crypto.mjs'));
+		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'password-manager-registration-'));
+		await start();
+});
+afterEach(async () => {
+		await stop();
 		fs.rmSync(directory, { recursive: true, force: true });
 });
 
@@ -75,7 +83,7 @@ test('registration stores a verifiable hash and encrypted vault key, without iss
 		assert.deepEqual(key.wrapping_nonce, Buffer.from(request.wrappingNonce, 'base64'));
 		assert.deepEqual(JSON.parse(key.kdf_parameters), parameters);
 		assert.equal(db.prepare('SELECT count(*) AS count FROM sessions').get().count, 0);
-		const reopened = openDatabase(path.join(directory, 'test.sqlite'));
+		const reopened = openTestDatabase(directory);
 		try {
 				assert.equal(reopened.prepare('SELECT id FROM users').get().id, user.id);
 		} finally {
@@ -141,6 +149,38 @@ test('limits registration attempts per IP and supplies a retry hint', async () =
 		const response = await register({});
 		assert.equal(response.status, 429);
 		assert.ok(response.headers.get('retry-after'));
+});
+
+test('SQLite page exhaustion during key insertion rolls back registration across restart', async () => {
+		const existing = payload('existing@example.com');
+		assert.equal((await register(existing)).status, 201);
+		let userWasInserted;
+		db.function('mark_registration', count => { userWasInserted = count; return 0; });
+		db.exec(`CREATE TABLE space_probe (padding BLOB);
+				CREATE TEMP TRIGGER exhaust_pages BEFORE INSERT ON vault_keys BEGIN
+					SELECT mark_registration((SELECT count(*) FROM users WHERE id = NEW.user_id));
+					INSERT INTO space_probe VALUES (zeroblob(262144));
+				END;`);
+		const pages = db.pragma('page_count', {simple:true});
+		db.pragma('max_page_count = ' + pages);
+		assert.throws(() => db.exec('INSERT INTO space_probe VALUES (zeroblob(262144))'), {code:'SQLITE_FULL'});
+		const response = await register(payload());
+		assert.equal(response.status, 500);
+		assert.deepEqual(await response.json(), {error:'Unable to process the request.'});
+		assert.equal(userWasInserted, 1);
+		await stop();
+		await start();
+		assert.equal(db.prepare('SELECT count(*) AS n FROM users').get().n, 1);
+		assert.equal(db.prepare('SELECT count(*) AS n FROM vault_keys').get().n, 1);
+		const login = await fetch(origin + '/api/auth/login', {method:'POST',
+				headers:{Origin:origin,'Content-Type':'application/json', ...await preAuthHeaders(origin)},
+				body:JSON.stringify({email:existing.email, authenticationSecret:existing.authenticationSecret})});
+		assert.equal(login.status, 200);
+		const cookie = login.headers.getSetCookie().find(value => value.startsWith('__Host-session=')).split(';')[0];
+		const key = await fetch(origin + '/api/vault/key', {headers:{Cookie:cookie}});
+		assert.equal(key.status, 200);
+		assert.equal((await key.json()).wrappedDek, existing.wrappedDek);
+		assert.equal((await register(payload())).status, 201);
 });
 
 test('bounds concurrent expensive hashes to two without partially creating the third account', async () => {

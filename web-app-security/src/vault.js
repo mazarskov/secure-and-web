@@ -72,18 +72,26 @@ function createVaultRouter(db, sessions) {
 		// Parse bounded bodies first, then check the session again before synchronous mutations.
 		const mutation = [sameOriginJson, express.json({ limit: settings.VAULT_BODY_LIMIT_BYTES }), authenticate, sessions.requireCsrf];
 		const createItem = db.transaction((owner, item) => {
-				if (nonceUsed.get(owner, item.nonce)) return false;
+				const existing = findItem.get(item.id, owner);
+				if (existing) {
+						if (existing.crypto_version === 1 && existing.nonce.equals(item.nonce) && storage.openItem(existing).equals(item.ciphertext)) {
+								return {status:200, row:existing};
+						}
+						return {status:409, error:'Entry ID is unavailable.'};
+				}
+				if (nonceUsed.get(owner, item.nonce)) return {status:409, error:'Use a fresh encryption nonce.'};
 				insert.run(item.id, owner, storage.sealItem(owner, item.id, item.ciphertext, item.nonce), item.nonce);
-				return true;
-		});
+				return {status:201, row:findItem.get(item.id, owner)};
+		}).immediate;
 		router.post('/items', auditOperation('vault.item.create'), ...mutation, (req, res, next) => {
 				let item;
 				try { item = validateBody(req.body); }
 				catch { return res.status(400).json({ error: 'Invalid encrypted entry.' }); }
 				try {
-						if (!createItem(req.auth.user.id, item)) return res.status(409).json({ error: 'Use a fresh encryption nonce.' });
-						const saved = serialize(findItem.get(item.id, req.auth.user.id));
-						res.set('ETag', saved.etag).status(201).json({ userId: req.auth.user.id, item: saved });
+						const result = createItem(req.auth.user.id, item);
+						if (result.error) return res.status(result.status).json({ error: result.error });
+						const saved = serialize(result.row);
+						res.set('ETag', saved.etag).status(result.status).json({ userId: req.auth.user.id, item: saved });
 				} catch (error) {
 						if (error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') return res.status(409).json({ error: 'Entry ID is unavailable.' });
 						next(error);

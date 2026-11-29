@@ -72,11 +72,11 @@ async function safeSmokeProbe() {
 		let db;
 		let server;
 		try {
-				const { openDatabase } = require('../src/db');
+				const { openTestDatabase } = require('../test-support/database');
 				const { createApp } = require('../src/app');
 				const config = require('../config');
 				const records = [];
-				db = openDatabase(path.join(directory, 'test.sqlite'));
+				db = openTestDatabase(directory);
 				server = http.createServer(createApp(db, { writeSecurityLog: line => records.push(JSON.parse(line)) })).listen(0, '127.0.0.1');
 				await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); });
 				const origin = `http://127.0.0.1:${server.address().port}`;

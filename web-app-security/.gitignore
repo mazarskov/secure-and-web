@@ -154,3 +154,4 @@ certs/dev/*
 
 # Private server encryption key; back up separately, never commit
 /secrets/
+/runtime/session-authority/

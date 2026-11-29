@@ -13,7 +13,7 @@ Edit [config.js](../config.js), then restart the server and reload the browser.
 | Group | Settings |
 | --- | --- |
 | `public` | Vault idle timeout, password/email policy, entry-field limits, and maximum serialized entry bytes. |
-| `server` | Host/port, TLS minimum and certificate paths, database/server-key paths, CSP, session/pre-login limits, throttling, body sizes, and Argon2 verifier cost. |
+| `server` | Host/port, TLS minimum and certificate paths, database path, CSP, session/pre-login limits, throttling, body sizes, and Argon2 verifier cost. |
 | `protocol` | Stored format-v1 KDF parameters; compatibility values requiring a migration if changed. |
 
 Session/pre-login durations use seconds; vault/rate-limit timers use milliseconds.
@@ -24,8 +24,9 @@ limits read the same configuration as validation.
 
 The backend imports configuration directly. Browser modules use
 `public/settings.mjs` and an ESM projection at `/config.js`, which exposes only
-`public` and `protocol`. Never put secrets in tracked configuration. Database and
-server-key paths resolve relative to the project, not the launch directory.
+`public` and `protocol`. The default database path resolves relative to the app.
+The demo key path resolves relative to the application, independently of the
+launch directory. To override it, set `STORAGE_KEY_FILE` in the server environment.
 
 Numeric settings must be positive integers. Invalid timers, unsupported TLS or
 crypto formats, and a vault body cap too small for Base64-expanded ciphertext
@@ -75,26 +76,71 @@ separate server or manual schema setup. Foreign keys and STRICT tables enforce
 storage constraints; WAL supports concurrent reads. See the README's
 [table schemas](../README.MD#table-schemas) and [src/db.js](../src/db.js).
 
-The independent server storage key defaults to `secrets/server-storage.key`.
-First startup generates its 32 random bytes when no server-encrypted records
-exist. The ignored `secrets/` directory and key must stay outside `public/`.
-Restrictive POSIX modes are requested; use appropriate filesystem ACLs on Windows.
-Unlike the bundled TLS development key, this key is private. Never commit it or
-put it in configuration, responses, or logs.
+The default demo database reads a regular 32-byte key from
+`../.demo-secrets/web-app-security/server-storage.key`, relative to the app.
+Git ignores that directory. Exclude it from full-checkout archives and back
+it up separately. For a custom database path, supply an explicit key path.
+`STORAGE_KEY_FILE` takes an absolute path outside both the application and
+database directories. A read-only secret mount works. A separately managed
+mount also separates the key from a full-disk image of the app host.
+
+Use a private destination directory before copying or generating a key. On
+Windows, restrict its ACL to the server identity and authorized operators. On
+POSIX, use directory mode 0700 and key mode 0600. Run the commands below from
+`web-app-security/`. They use the demo path unless `STORAGE_KEY_FILE` is set.
+
+**Existing vault.** Stop the server and make a consistent database backup and
+a separate protected key backup. Earlier versions used
+`secrets/server-storage.key` for the default database or `.server-storage.key`
+beside a custom database. Copy the original key to the configured destination.
+For the former default, run this from the app directory in either shell:
+
+```sh
+node -e "const fs = require('node:fs'), dst = process.env.STORAGE_KEY_FILE || '../.demo-secrets/web-app-security/server-storage.key'; fs.mkdirSync(require('node:path').dirname(dst), { recursive: true, mode: 0o700 }); fs.copyFileSync('secrets/server-storage.key', dst, fs.constants.COPYFILE_EXCL)"
+```
+
+Start the app, unlock the existing vault and verify an entry. After successful
+recovery, retire the legacy key copy. Older backups containing the key still
+need protection. A custom key path must also be set in the service environment.
+
+**Brand-new vault only.** In a private directory, provision a fresh key once.
+The exclusive create protects any existing key at the destination.
+
+```sh
+node -e "const fs = require('node:fs'), dst = process.env.STORAGE_KEY_FILE || '../.demo-secrets/web-app-security/server-storage.key'; fs.mkdirSync(require('node:path').dirname(dst), { recursive: true, mode: 0o700 }); fs.writeFileSync(dst, require('node:crypto').randomBytes(32), { flag: 'wx', mode: 0o600 })"
+```
 
 Back up the original server key securely and separately alongside a matching,
 consistent database backup. A database without that key cannot be opened, even
 with the correct master password. Missing, malformed, or wrong keys make startup
 fail; the app does not silently replace keys protecting existing records.
 
-For a simple offline move or restore:
+**Live backup.** From the app directory, run
+`npm run db:backup -- <new-snapshot-file>` with access to the original key.
+SQLite's online backup API includes committed changes still in the write-ahead
+log and produces a consistent snapshot while edits continue. The command
+authenticates stored envelopes, checks SQLite integrity and foreign keys, and
+clears session rows from the copy. It publishes the verified file with an
+exclusive hard link in the destination filesystem. Use a private filesystem
+that supports hard links, outside `public/` and separate from the key.
 
-1. Stop the app and any other processes writing the database.
-2. Preserve the complete SQLite database state, including any `-wal`/`-shm`
-   sidecar files present, and the original server key. Avoid copying a live
-   database file alone; committed data may still be in its WAL.
-3. Restore the matching files to their configured paths with private permissions.
-4. Start the app, sign in, unlock, and verify entries before discarding backups.
+**Restore.** Stop the app. Preserve the current database and any matching
+`-wal`, `-shm` or `-journal` files together in a separate location. With
+the destination vacant and the original key configured, run
+`npm run db:restore -- <snapshot-file>`. The command also clears sessions
+from older snapshots. It refuses to replace an existing database or publish
+over leftover sidecars. Start the server, sign in, unlock and verify an entry.
+
+**Session state.** The live server keeps a second copy of each active session
+ID hash in `runtime/session-authority/`, outside the vault data directory.
+A session needs a matching grant there. Logout, rotation and deletion remove
+the corresponding grant. If an old vault database is put back at the same
+path, the current grants still enforce later logouts. Ordinary restarts retain
+current grants. Give the service account write access to this private directory
+and exclude it from disaster recovery. Rolling back the entire host and both
+stores together also rolls back their record of revocation. Use the restore
+command to require fresh authentication in that case. The first start after
+this upgrade requires existing users to sign in again.
 
 Server-key rotation is not automated. Do not overwrite the key file: rotation
 needs a controlled old-key/new-key re-encryption procedure and matching backups.
@@ -102,26 +148,51 @@ See [DESIGN.md](DESIGN.md#server-storage-encryption) for the outer envelope form
 
 ## Database initialization and local reset
 
-Startup creates the current schema directly in a new or empty database and sets
-`PRAGMA user_version = 1`. Reopening a current database preserves its records
+After provisioning the key for a **new** installation, run `npm run db:init`.
+This creates the current schema and sets `PRAGMA user_version = 1`. Normal
+startup requires the initialized database and exits before HTTPS listens if
+the database is missing or empty. For an established deployment with a missing
+volume, reattach the volume or restore its backup. Reopening a current database preserves its records
 and authenticates stored envelopes before accepting requests. Existing
 unversioned/version-0 schemas and unknown future storage versions are rejected;
 legacy migration and automatic migration backups have been removed.
 
 To reset local test data, stop the server, then delete the configured SQLite
 file and any matching `-wal`, `-shm`, or `-journal` sidecars. The default is
-`data/password-manager.sqlite`. The next `npm start` recreates an empty database;
-register a new account to test it. The independent server storage key may remain
+`data/password-manager.sqlite`. Run `npm run db:init` to deliberately create an
+empty database before starting again. The independent server storage key may remain
 in place and be reused. Database deletion does not guarantee physical erasure
 from storage media or existing backups.
 
 ## Security logs
 
-While the app runs, security events are emitted as JSON lines to standard output.
-Normal startup/status messages remain separate human-readable messages. There is
-no automatic log file, database log table, log browser endpoint, retention/rotation
-service, or alerting system. A deployment can collect stdout; protect collected
-logs because source addresses and account IDs are operational user data.
+The HTTPS server writes each redacted event as one JSON line to stdout and to
+`logs/audit/` under the application directory. Startup and shutdown messages
+stay on the console. Git ignores the log directory, and Express serves public
+assets from a separate directory. The files contain source IP addresses and
+internal account IDs. Restrict access to the service account and authorized
+operators. Newly created directories request mode 0700 and files request 0600
+on POSIX. On Windows, set the ACL on the log directory before running the app.
+
+The active file is `audit-YYYY-MM-DD-current.jsonl`, dated in UTC. When the
+next complete line would exceed 1 MiB, the server gives the full file an
+eight-digit sequence number. The first event on a new UTC day opens that
+day's file. A restart on the same day resumes the active file if it has room.
+
+The server keeps today and the preceding six UTC dates. At most ten managed
+files fit in the directory, including the active file. A busy day can therefore
+shorten the available history. Cleanup runs on startup, at UTC midnight even
+when idle, and when opening a new file. The logger manages only regular files
+with its reserved names. Other files in the directory are outside the policy.
+The limits are `AUDIT_LOG_MAX_BYTES`, `AUDIT_LOG_MAX_FILES`, and
+`AUDIT_LOG_RETENTION_DAYS` in `config.js`. The demo uses one HTTPS process
+per log directory and serializes local file writes.
+
+While the process runs, the logger compares wall-clock time with elapsed time
+from a monotonic clock. A discrepancy over five minutes produces one warning per
+incident. File dates and retention then follow elapsed time until the clocks
+agree again. Event timestamps still record the host's reported UTC time.
+After a genuine shutdown, startup applies retention using the current clock.
 
 Authentication/CSRF/session requests and vault operations are logged on success
 and rejection. Other HTTP failures are logged too; healthy static/health requests
@@ -145,12 +216,18 @@ If headers were already written, the connection closes without an Express stack
 dump. An interrupted connection is logged once with synthetic status `499` and a
 fixed reason; it does not result in a new response to the disconnected browser.
 
-The logger catches synchronous writer exceptions and emits at most one fixed
-`Security log output failed.` notice per app instance without changing request
-authorization/results. This is best-effort output, not durable audit storage;
-operators must monitor their collection pipeline. Tests deliberately exercise
-this notice. Other tests inject silent writers to keep routine output concise.
-For examples and redaction checks, see [SECURITY-TESTS.md](SECURITY-TESTS.md#structured-logging-and-error-handling).
+If the disk fills or the file becomes unwritable, stdout continues to receive
+events. Stderr reports `Audit file unavailable. Security events continue on stdout.`
+once per outage. The next event retries the file. Events missed on disk during
+an outage remain available only from captured stdout. File logging resumes
+after writes succeed, and a later outage produces a new warning.
+
+After an interrupted write, the server preserves earlier complete lines,
+finishes a complete object missing its newline, and removes an incomplete
+last object. Deleting the active file causes the next event to create a fresh
+one. Its deleted contents require an independent copy to recover. A missing
+vault storage key prevents HTTPS startup before log maintenance begins.
+See the [failure tests](SECURITY-TESTS.md#audit-file-failure-tests).
 
 ## Troubleshooting
 

@@ -6,26 +6,25 @@ const { loadStorageEncryption } = require('./storage-crypto');
 const storageByDatabase = new WeakMap();
 
 const defaultDatabasePath = path.resolve(__dirname, '..', settings.DATABASE_FILE);
+const demoKeyPath = path.resolve(__dirname, '../../.demo-secrets/web-app-security/server-storage.key');
 
-function openDatabase(filename = defaultDatabasePath, { storageKeyFile } = {}) {
-		fs.mkdirSync(path.dirname(filename), { recursive: true });
-		const db = new Database(filename);
+function openDatabase(filename = defaultDatabasePath, { storageKeyFile = process.env.STORAGE_KEY_FILE, initialize = false } = {}) {
+		const keyFile = storageKeyFile ?? (path.resolve(filename) === defaultDatabasePath ? demoKeyPath : undefined);
+		if (!keyFile || !path.isAbsolute(keyFile)) throw new Error('Set STORAGE_KEY_FILE to an absolute path to the server storage key.');
+		if (initialize) fs.mkdirSync(path.dirname(filename), { recursive: true });
+		const db = new Database(filename, { fileMustExist: !initialize });
 
 		try {
 				const version = db.pragma('user_version', { simple: true });
 				const hasTables = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' LIMIT 1").get();
 				// Version 0 is accepted only for an empty database, never an existing schema.
-				if (![0, 1].includes(version) || (version === 0 && hasTables)) throw new Error('Unsupported database storage version.');
+				if (initialize && version === 1) throw new Error('Database already initialized.');
+				if (version !== 1 && !(initialize && version === 0 && !hasTables)) throw new Error('Unsupported database storage version.');
 				// Enable ownership relationships on every connection, not just at creation.
 				db.pragma('foreign_keys = ON');
 				db.pragma('secure_delete = ON');
+				const storage = loadStorageEncryption(keyFile, filename);
 				db.pragma('journal_mode = WAL');
-				const hasRecords = version === 1 && (db.prepare('SELECT 1 FROM vault_keys LIMIT 1').get() ||
-						db.prepare('SELECT 1 FROM vault_items LIMIT 1').get());
-				const keyFile = storageKeyFile ?? (path.resolve(filename) === defaultDatabasePath
-						? path.resolve(__dirname, '..', settings.STORAGE_KEY_FILE)
-						: path.join(path.dirname(path.resolve(filename)), '.server-storage.key'));
-				const storage = loadStorageEncryption(keyFile, Boolean(hasRecords));
 
 				// All tables are created together. Reopening an existing database preserves data.
 				db.transaction(() => {
@@ -69,6 +68,14 @@ function openDatabase(filename = defaultDatabasePath, { storageKeyFile } = {}) {
 								CREATE INDEX IF NOT EXISTS vault_items_user_id ON vault_items(user_id);
 								CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions(user_id);
 								CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(absolute_expiry);
+
+								CREATE TABLE IF NOT EXISTS login_throttle (
+										account_key BLOB NOT NULL,
+										expires_at INTEGER NOT NULL,
+										is_cooldown INTEGER NOT NULL CHECK (is_cooldown IN (0, 1))
+								) STRICT;
+								CREATE INDEX IF NOT EXISTS login_throttle_account ON login_throttle(account_key, is_cooldown, expires_at);
+								CREATE INDEX IF NOT EXISTS login_throttle_expiry ON login_throttle(expires_at);
 						`);
 						if (version === 0) db.pragma('user_version = 1');
 						// Authenticate stored envelopes before accepting requests, including on restart.
@@ -90,4 +97,4 @@ function getStorage(db) {
 		return storage;
 }
 
-module.exports = { openDatabase, getStorage };
+module.exports = { openDatabase, getStorage, defaultDatabasePath, demoKeyPath };

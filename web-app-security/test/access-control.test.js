@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { randomBytes, randomUUID } = require('node:crypto');
-const { openDatabase } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
 const { createApp } = require('../src/app');
 const { preAuthHeaders } = require('../test-support/preauth');
 const { server: settings } = require('../config');
@@ -44,7 +44,7 @@ before(async () => {
 
 beforeEach(async () => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-access-control-'));
-		db = openDatabase(path.join(directory, 'test.sqlite'));
+		db = openTestDatabase(directory);
 		time = 1800000000;
 		accounts = {};
 		server = createApp(db, { now: () => time, writeSecurityLog: () => {} }).listen(0, '127.0.0.1');

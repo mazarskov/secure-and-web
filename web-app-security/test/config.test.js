@@ -5,12 +5,12 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const config = require('../config');
-const { openDatabase } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
 const { createApp } = require('../src/app');
 
 test('browser configuration exposes public policy and crypto metadata without server settings', async () => {
 		const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'config-test-'));
-		const db = openDatabase(path.join(directory, 'test.sqlite'));
+		const db = openTestDatabase(directory);
 		const server = createApp(db, { writeSecurityLog: () => {} }).listen(0, '127.0.0.1');
 		await new Promise(resolve => server.once('listening', resolve));
 		try {

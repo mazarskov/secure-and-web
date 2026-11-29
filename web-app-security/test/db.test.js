@@ -3,16 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { openDatabase, getStorage } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
+const { getStorage } = require('../src/db');
 
 let directory;
-let filename;
 let db;
 
 beforeEach(() => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'password-manager-db-'));
-		filename = path.join(directory, 'nested', 'test.sqlite');
-		db = openDatabase(filename);
+		db = openTestDatabase(directory);
 });
 
 afterEach(() => {
@@ -54,7 +53,7 @@ test('account, encrypted vault data, and session survive closing and reopening',
 		addItem();
 		addSession();
 		db.close();
-		db = openDatabase(filename);
+		db = openTestDatabase(directory);
 
 		assert.equal(db.prepare('SELECT email FROM users').get().email, 'student@example.com');
 		assert.deepEqual(getStorage(db).openVaultKey(db.prepare('SELECT * FROM vault_keys').get()), Buffer.alloc(48));

@@ -34,7 +34,7 @@ function createApp(db, { now, writeSecurityLog } = {}) {
 				message: { error: 'Too many authentication requests. Try again later.' },
 		}), preAuth.issue);
 		app.use('/api/auth', createRegistrationRouter(db, preAuth));
-		app.use('/api/auth', createAuthenticationRouter(db, sessions, preAuth));
+		app.use('/api/auth', createAuthenticationRouter(db, sessions, preAuth, now));
 		app.use('/api/vault', createVaultRouter(db, sessions));
 
 		// Serve browser settings as ESM, without exposing server-only configuration.

@@ -316,7 +316,7 @@ npm run test:browser
 
 [`test/security-logging.test.js`](../test/security-logging.test.js) runs the real
 Express app on loopback HTTP with temporary SQLite/key files and a capturing log
-writer. Other suites inject silent writers; production defaults to stdout. The
+writer. The HTTPS entry point sends each record to stdout and a rotating file. The
 existing HTTPS browser suite is rerun to verify that extra response headers and
 error handling preserve registration/login, crypto, CSRF, and vault behavior.
 
@@ -370,12 +370,43 @@ against captured records as applicable; generic error responses are checked too.
 | LOG-07 | Unknown event/reason/context fields and invalid metadata; writer throws a secret-bearing exception | Projection discards unknown/private fields and limits labels. A synchronous writer failure does not alter a successful HTTP result or authorization. A single fixed `Security log output failed.` notice is expected in this deliberate failure test. |
 | ERR-03 | Actual startup script executed with mocked database/certificate/listen failures carrying a secret-bearing exception | Exit status 1 and fixed operational messages, without the exception message or stack. No real database or network listener is used by this bootstrap test. |
 
-### Operational limits
+### Deployment recovery tests
 
-Events go to stdout; normal safe startup/status text is separate. Logging has no
-database/file retention, rotation, alerting, or user-facing endpoint. The writer
-handles synchronous exceptions without propagating them into request handling;
-it is not durable storage and cannot guarantee delivery if the output pipeline
-fails. `499` is an internal convention for interrupted responses, not a new API
-response code. Logs contain operational identifiers and addresses and must be
-protected by whoever collects them. See [OPERATIONS.md](OPERATIONS.md#security-logs).
+| Scenario | Observed before the change | Current regression check |
+| --- | --- | --- |
+| Missing database mount, original key available | HTTPS accepted requests against a new empty database. | Startup exits before listening and leaves the mount point absent. Reattaching the volume restores the original entry. |
+| A pre-logout database snapshot returns | The logged-out cookie received HTTP 200. | Replacing the vault file still yields 401 for the old cookie. Fresh login can decrypt the restored entry. An ordinary restart preserves an active login. |
+| Browser loses the reply after an entry commits | Clicking Save again created two records. | Chromium retries the same encrypted request. One entry decrypts after reload, and the UI distinguishes confirmation from a new commit. |
+| Live backup overlaps a committed edit | SQLite's online backup produced a consistent, decryptable copy. | The backup command preserves a confirmed entry still in WAL and a coherent pair of entries updated after incremental copying begins. |
+| SQLite runs out of pages during registration | The existing transaction rolled back. | A real `SQLITE_FULL` occurs at the wrapped-key write after the user insert. After restart, the previous account can sign in and the failed email can register. |
+| Running server clock jumps forward a month | Retention deleted an existing audit file. | A controlled wall-clock jump warns and preserves the archive. A genuine month of downtime expires it on restart. |
+
+The operator-command tests cover explicit first installation, legacy snapshots
+containing sessions, public and occupied destinations, and orphaned SQLite
+sidecars. The browser suite also covers a lost request before commit with an
+edited draft. Run `npm run test:security` to exercise all of these checks.
+
+### Audit file failure tests
+
+Run the file tests and the real HTTPS restart tests together:
+
+```bash
+node --test test/audit-files.test.js test/audit-restart.test.js
+```
+
+| Condition | Expected result |
+| --- | --- |
+| Fill a file with multibyte records and exceed the ten-file limit | Each complete record fits the byte limit, and cleanup removes the oldest managed file. |
+| Advance across UTC midnight and through eight dates with an idle server | A new day gets its own file. Expired files disappear on schedule and a neighboring operator file survives. |
+| Restart twelve times with small writes | The same active file contains all twelve records. |
+| Exit a child immediately after the archive rename, immediately after opening the next file, or partway through a record | On restart, every earlier complete line parses and logging resumes. If just the final newline was lost, the complete object survives. |
+| Issue sixteen simultaneous HTTPS requests during rotation | Each denied request has one server-generated ID in the files and an identical event on stdout. |
+| Simulate a short write followed by a disk-full error across two outages | The vault still denies anonymous access. All events reach stdout, each outage produces one warning, and repaired files accept new records. |
+| Point the audit directory at another directory with a link or Windows junction | The target and its contents stay intact, and the event reaches stdout. |
+| Delete the active file, restart HTTPS, then remove the disposable vault key and restart again | The first restart creates a fresh log and preserves archives. The second exits before listening and leaves the logs byte-for-byte intact. Restoring the original key reopens the same encrypted entry. |
+
+The file tests use temporary directories and keys. The restart fixture runs the
+actual HTTPS entry point with a small file threshold to reach rotation quickly.
+The child-process tests cover process interruption. Power loss and storage
+hardware failures are outside the verified conditions. See the
+[retention and recovery policy](OPERATIONS.md#security-logs).

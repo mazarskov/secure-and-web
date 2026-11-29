@@ -17,6 +17,7 @@ export function createEntriesUI({ vault, getCsrfToken, onUnauthorized, onSession
 		let active = false;
 		let busy = false;
 		let editing = null;
+		let pendingCreate = null;
 
 		function setBusy(value) {
 				busy = value;
@@ -29,6 +30,7 @@ export function createEntriesUI({ vault, getCsrfToken, onUnauthorized, onSession
 		function resetForm() {
 				form.reset();
 				editing = null;
+				pendingCreate = null;
 				save.textContent = 'Create entry';
 				cancelEdit.disabled = true;
 		}
@@ -83,7 +85,7 @@ export function createEntriesUI({ vault, getCsrfToken, onUnauthorized, onSession
 						if (!isCurrent(ctx)) throw new Error('Operation cancelled.');
 						if (!response.ok) throw new Error(result.error || 'Entry request failed.');
 						if (result && result.userId !== ctx.owner) throw new Error('Unexpected entry owner.');
-						return result;
+						return { body: result, status: response.status };
 				} finally {
 						requests.delete(controller);
 				}
@@ -115,6 +117,7 @@ export function createEntriesUI({ vault, getCsrfToken, onUnauthorized, onSession
 				if (busy || !vault.getKey()) return;
 				const row = rows.get(id);
 				if (!row) return;
+				pendingCreate = null;
 				editing = { id, etag: row.record.etag };
 				for (const [field, input] of Object.entries(inputs)) input.value = row.entry[field];
 				save.textContent = 'Save changes';
@@ -174,7 +177,7 @@ export function createEntriesUI({ vault, getCsrfToken, onUnauthorized, onSession
 		async function load(ctx) {
 				clearList();
 				status.textContent = 'Loading encrypted entries…';
-				const result = await request(ctx, '/api/vault/items');
+				const { body: result } = await request(ctx, '/api/vault/items');
 				if (!Array.isArray(result.items)) throw new Error('Invalid entry response.');
 				const pending = new Map();
 				const fragment = document.createDocumentFragment();
@@ -192,23 +195,63 @@ export function createEntriesUI({ vault, getCsrfToken, onUnauthorized, onSession
 				status.textContent = rows.size ? `${rows.size} entries loaded.` : 'Your vault is empty. Create your first entry.';
 		}
 
+		function readDraft() {
+				return Object.fromEntries(Object.entries(inputs).map(([field, input]) => [field, input.value]));
+		}
+
+		function updateEntry(ctx, encrypted, etag) {
+				return request(ctx, `/api/vault/items/${encrypted.id}`, mutation(ctx, 'PUT', encrypted, etag));
+		}
+
+		async function saveDraft(ctx) {
+				status.textContent = 'Encrypting entry…';
+				const id = editing?.id ?? crypto.randomUUID();
+				const encrypted = await encryptEntry(ctx.key, ctx.owner, id, readDraft());
+				if (!isCurrent(ctx)) return;
+
+				if (editing) {
+						await updateEntry(ctx, encrypted, editing.etag);
+				} else {
+						// Keep the original ciphertext in case the server commits but its reply is lost.
+						pendingCreate = encrypted;
+						await request(ctx, '/api/vault/items', mutation(ctx, 'POST', encrypted));
+				}
+				return 'Entry saved.';
+		}
+
+		async function encryptPendingEdits(ctx, original) {
+				const draft = readDraft();
+				const previous = await decryptEntry(ctx.key, ctx.owner, original);
+				if (!isCurrent(ctx)) return;
+				const changed = Object.keys(inputs).some(field => draft[field] !== previous[field]);
+				if (changed) return encryptEntry(ctx.key, ctx.owner, original.id, draft);
+		}
+
+		async function retryCreate(ctx, original) {
+				status.textContent = 'Confirming the previous save…';
+				const edits = await encryptPendingEdits(ctx, original);
+				if (!isCurrent(ctx)) return;
+
+				// The identical POST either creates the entry or confirms its existing revision.
+				const saved = await request(ctx, '/api/vault/items', mutation(ctx, 'POST', original));
+				if (!isCurrent(ctx)) return;
+				editing = edits ? { id: original.id, etag: saved.body.item.etag } : null;
+				pendingCreate = null;
+				if (edits) await updateEntry(ctx, edits, editing.etag);
+				return saved.status === 200 ? 'Entry saved. The previous save was confirmed.' : 'Entry saved on retry.';
+		}
+
+		async function saveEntry(ctx) {
+				const message = pendingCreate ? await retryCreate(ctx, pendingCreate) : await saveDraft(ctx);
+				if (!isCurrent(ctx)) return;
+				resetForm();
+				await load(ctx);
+				if (isCurrent(ctx)) status.textContent = message;
+		}
+
 		form.addEventListener('submit', event => {
 				event.preventDefault();
-				run(async ctx => {
-						const current = editing;
-						const id = current?.id ?? crypto.randomUUID();
-						let draft = Object.fromEntries(Object.entries(inputs).map(([field, input]) => [field, input.value]));
-						status.textContent = 'Encrypting entry…';
-						let encrypted;
-						try { encrypted = await encryptEntry(ctx.key, ctx.owner, id, draft); }
-						finally { draft = null; }
-						if (!isCurrent(ctx)) return;
-						await request(ctx, current ? `/api/vault/items/${id}` : '/api/vault/items', mutation(ctx, current ? 'PUT' : 'POST', encrypted, current?.etag));
-						if (!isCurrent(ctx)) return;
-						resetForm();
-						await load(ctx);
-						if (isCurrent(ctx)) status.textContent = 'Entry saved.';
-				});
+				run(saveEntry);
 		});
 		cancelEdit.addEventListener('click', () => { resetForm(); status.textContent = 'Edit cancelled.'; });
 		refresh.addEventListener('click', () => {

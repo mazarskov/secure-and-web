@@ -27,7 +27,9 @@ const config = {
 						"worker-src 'none'",
 				].join('; '),
 				DATABASE_FILE: 'data/password-manager.sqlite',
-				STORAGE_KEY_FILE: 'secrets/server-storage.key',
+				AUDIT_LOG_MAX_BYTES: 1024 * 1024,
+				AUDIT_LOG_MAX_FILES: 10,
+				AUDIT_LOG_RETENTION_DAYS: 7,
 				CERTIFICATE_DIRECTORY: 'certs/dev',
 				CERTIFICATE_FILE: 'localhost.pem',
 				PRIVATE_KEY_FILE: 'localhost-key.pem',
@@ -36,6 +38,9 @@ const config = {
 				RATE_LIMIT_WINDOW_MS: 15 * 60 * 1000,
 				REGISTRATION_ATTEMPTS: 5,
 				LOGIN_ATTEMPTS: 10,
+				ACCOUNT_LOGIN_FAILURES: 10,
+				ACCOUNT_LOGIN_WINDOW_SECONDS: 15 * 60,
+				ACCOUNT_LOGIN_COOLDOWN_SECONDS: 60,
 				PARAMETER_REQUESTS: 30,
 				CSRF_TOKEN_REQUESTS: 60,
 				PREAUTH_TTL_SECONDS: 15 * 60,
@@ -56,7 +61,7 @@ const config = {
 		},
 };
 
-const textSettings = new Set(['HOST', 'MIN_TLS_VERSION', 'CONTENT_SECURITY_POLICY', 'DATABASE_FILE', 'STORAGE_KEY_FILE', 'CERTIFICATE_DIRECTORY', 'CERTIFICATE_FILE', 'PRIVATE_KEY_FILE', 'algorithm']);
+const textSettings = new Set(['HOST', 'MIN_TLS_VERSION', 'CONTENT_SECURITY_POLICY', 'DATABASE_FILE', 'CERTIFICATE_DIRECTORY', 'CERTIFICATE_FILE', 'PRIVATE_KEY_FILE', 'algorithm']);
 const nestedSettings = new Set(['ENTRY_LIMITS', 'AUTH_HASH_OPTIONS']);
 for (const group of [config.public, config.server, config.public.ENTRY_LIMITS, config.server.AUTH_HASH_OPTIONS, config.protocol.KDF_PARAMETERS]) {
 		for (const [name, value] of Object.entries(group)) {

@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { openDatabase } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
 const { createApp } = require('../src/app');
 const { preAuthHeaders } = require('../test-support/preauth');
 const { server: settings } = require('../config');
 
 test('CSP is enforced on HTML, scripts, APIs, errors, and missing routes without enabling inline JS or eval', async () => {
 		const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'security-headers-'));
-		const db = openDatabase(path.join(directory, 'test.sqlite'));
+		const db = openTestDatabase(directory);
 		const server = createApp(db, { writeSecurityLog: () => {} }).listen(0, '127.0.0.1');
 		await new Promise(resolve => server.once('listening', resolve));
 		const origin = `http://127.0.0.1:${server.address().port}`;

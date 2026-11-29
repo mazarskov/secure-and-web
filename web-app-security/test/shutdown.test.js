@@ -6,7 +6,7 @@ const path = require('node:path');
 const https = require('node:https');
 const { once } = require('node:events');
 const { spawn } = require('node:child_process');
-const { openDatabase } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
 
 const root = path.join(__dirname, '..');
 const ca = fs.readFileSync(path.join(root, 'certs/dev/localhost.pem'));
@@ -17,10 +17,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
 const directory = process.argv[1];
+const auditFiles = require('./src/audit-files');
+const createAuditLog = auditFiles.createAuditLog;
+auditFiles.createAuditLog = () => createAuditLog(directory);
 const dbModule = require('./src/db');
-const openDatabase = dbModule.openDatabase;
+const { openTestDatabase } = require('./test-support/database');
 dbModule.openDatabase = () => {
-	const db = openDatabase(path.join(directory, 'test.sqlite'));
+	const db = openTestDatabase(directory);
 	const close = db.close.bind(db);
 	db.close = () => {
 		close();
@@ -123,7 +126,7 @@ test('shutdown drains an active HTTPS request and closes SQLite', { timeout: 200
 		assert.match(server.output(), /Received SIGINT\. Shutting down\./);
 		assert.match(server.output(), /Server stopped\./);
 		assert.equal(fs.readFileSync(path.join(server.directory, 'sqlite-closed'), 'utf8'), 'closed');
-		const db = openDatabase(path.join(server.directory, 'test.sqlite'));
+		const db = openTestDatabase(server.directory);
 		try { assert.equal(db.pragma('integrity_check', { simple: true }), 'ok'); }
 		finally { db.close(); }
 });

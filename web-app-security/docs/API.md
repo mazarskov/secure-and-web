@@ -19,7 +19,7 @@ logs. Client-provided request IDs are ignored; response-body formats are unchang
 | POST | `/api/auth/logout` | Revokes the session, clears its cookie, and returns `204`. |
 | GET | `/api/vault/key` | Returns the session owner's wrapped key and public KDF metadata. |
 | GET | `/api/vault/items` | Returns `{ userId, items }`, scoped to the session owner. |
-| POST | `/api/vault/items` | Creates an encrypted entry; returns `201` and `{ userId, item }`. |
+| POST | `/api/vault/items` | Returns `201` for a new entry or `200` for an exact retry by its owner, with `{ userId, item }`. |
 | PUT | `/api/vault/items/:id` | Replaces an owned encrypted entry; returns `{ userId, item }`. |
 | DELETE | `/api/vault/items/:id` | Deletes an owned entry; returns `204`. |
 
@@ -101,6 +101,13 @@ ciphertext contains 17–16,400 bytes with the default 16 KiB plaintext limit.
 Returned items also include `createdAt`, `updatedAt` (Unix seconds), and `etag`.
 The POST/PUT response also sets the `ETag` header.
 
+A new entry returns `201`. Retrying the same POST with the owner's original
+ID, nonce and ciphertext returns `200` with the existing item and ETag. A
+different envelope at that ID returns `409`. The browser retains the encrypted
+request in memory until confirmation, reset or lock. On retry it can confirm
+the first save or report that it completed on the second attempt. If the draft
+changed, it applies those edits with the confirmed revision.
+
 PUT/DELETE require `If-Match` containing the item's quoted ETag. DELETE accepts an
 empty JSON object. ETags hash the ID, version, client nonce, and client ciphertext;
 transactional comparisons prevent stale overwrites. They are unchanged by server
@@ -127,7 +134,7 @@ server receives opaque ciphertext, so it cannot inspect those inner fields.
 | `413` | Body exceeds 4 KiB for auth or 24 KiB for vault mutations. |
 | `415` | A mutation was not sent as JSON, or its content encoding/charset is unsupported. |
 | `428` | Missing `If-Match` revision. |
-| `429` | Per-IP rate limit reached; includes a retry hint. |
+| `429` | IP rate limit or account cooldown. `Retry-After` gives seconds to wait. |
 | `503` | Hashing or temporary-session capacity exhausted; includes a retry hint. |
 | `500` | Generic internal failure, without stack traces or SQL details. |
 
@@ -135,6 +142,14 @@ Defaults per IP per 15 minutes: registration 5, login 10, KDF metadata 30, and
 CSRF-token requests 60. Registration and login each allow two concurrent expensive
 operations; pre-login storage holds at most 1000 sessions. In-memory limits reset
 on restart. Change policies in [config.js](../config.js), not this reference.
+
+Ten failed credential checks for the same normalized email in a rolling
+15-minute window start a 60-second cooldown across client addresses. The tenth
+failure and attempts during the cooldown receive the same generic 429 for both
+registered and unregistered addresses. A blocked attempt leaves the deadline
+fixed. A successful login clears earlier failures for that address. SQLite
+preserves the account cooldown across restarts. Both limits apply independently,
+so an IP address can still be rate-limited after its account cooldown expires.
 
 Internal errors remain generic. If an error occurs after response headers have
 already been sent, the connection is closed rather than delegating a raw error

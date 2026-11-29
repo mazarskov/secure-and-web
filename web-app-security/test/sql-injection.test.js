@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomBytes, randomUUID, createHash, webcrypto } = require('node:crypto');
 const argon2 = require('argon2');
-const { openDatabase, getStorage } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
+const { getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
 const { normalizeEmail } = require('../src/auth-input');
 const { preAuthHeaders } = require('../test-support/preauth');
@@ -40,7 +41,7 @@ before(async () => {
 
 beforeEach(async () => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sql-injection-'));
-		db = openDatabase(path.join(directory, 'test.sqlite'));
+		db = openTestDatabase(directory);
 		const storage = getStorage(db);
 		actors = {};
 		for (const [index, identity] of identities.entries()) {

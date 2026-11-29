@@ -40,10 +40,13 @@ Before writing to SQLite, the server applies a second AES-256-GCM layer to each 
 | `vault_keys` | Outer-encrypted wrapped vault key, derivation parameters and salt, browser nonce, and format version. |
 | `vault_items` | Outer-encrypted credential entries with owner ID, UUID, browser nonce, format version, and timestamps. |
 | `sessions` | SHA-256 session identifiers, account IDs, activity timestamps, and absolute expiry. |
+| `login_throttle` | Keyed account identifiers and deadlines for recent failures and active cooldowns. |
 
-The server generates its storage key on first startup and stores it in a separate file outside the public assets. An existing encrypted database requires its original key. Startup authenticates the stored envelopes and rejects a missing or incorrect key when encrypted records exist. Recovery requires both the original key and a consistent database backup. [Recovery instructions](OPERATIONS.md#database-and-server-key-recovery)
+The demo reads its pre-provisioned storage key from the repository's ignored `.demo-secrets/web-app-security/` directory, outside the app and its database. An existing encrypted database requires its original key. Startup authenticates stored envelopes. Recovery requires a consistent database backup and the separately backed-up key. [Recovery instructions](OPERATIONS.md#database-and-server-key-recovery)
 
 ### 2.2 Authentication, sessions, and CSRF
+
+The per-IP login limit counts requests. A separate SQLite counter tracks failed credential checks for each normalized email across client addresses. Ten failures in a rolling 15-minute window start a 60-second cooldown. The cooldown survives restarts, and attempts during it leave the deadline fixed.
 
 Registration requires at least 12 Unicode code points and at most 1,024 UTF-8 bytes in the browser. The server receives the derived authentication secret, which prevents it from independently verifying the original password length. Login returns the same generic failure for an unknown email or incorrect secret. Unknown accounts receive same-shaped derivation parameters and undergo verification against a dummy Argon2id hash. Rate limits and concurrency caps bound registration and login work.
 
@@ -63,13 +66,15 @@ Errors use controlled messages. The structured log records the operation, timest
 
 On a handled shutdown signal, the server stops accepting connections, allows up to five seconds for active HTTPS requests, and closes SQLite. If the deadline expires, it closes the remaining sockets and logs a timeout.
 
+The HTTPS server emits the redacted audit record to stdout and a rotating JSON Lines file. A file holds up to 1 MiB. Cleanup keeps up to ten files from the last seven UTC dates. During a file-write outage, events continue to stdout and the server retries file logging on the next event. [Audit log operations](OPERATIONS.md#security-logs)
+
 ## 3 Security analysis
 
 The assessment tested both the intended workflow and rejection paths. In particular, the cross-account cases used valid sessions and CSRF tokens for two accounts so that ownership checks decided the outcome. Browser tests exercised encrypted credentials through actual rendering under HTTPS.
 
 ### 3.1 Verification results
 
-On 29 November 2026, `npm run test:security` passed **116 Node tests**, **four HTTPS browser tests**, and the anonymous smoke probe on Windows x64 with Node.js 24.21.0 and Chromium 158.0.8127.37. Installed direct dependency versions matched the lockfile. Fixtures used temporary databases and storage keys. Most Node integration tests and the anonymous probe used loopback HTTP. The shutdown and browser tests used HTTPS with the local development certificate.
+On 30 November 2026, `npm run test:security` passed **140 Node tests**, **six HTTPS browser tests**, and the anonymous smoke probe on Windows x64 with Node.js 24.21.0 and Chromium 158.0.8127.37. Installed direct dependency versions matched the lockfile. Fixtures used temporary databases and storage keys. Most Node integration tests and the anonymous probe used loopback HTTP. The audit restart, shutdown, and browser tests used HTTPS with the local development certificate.
 
 The smoke probe checked a successful health response and confirmed that an anonymous vault read returned `401` with `Cache-Control: no-store`, the configured CSP, and a request ID that matched the security log. A separate clean installation from the lockfile served the UI, health endpoint, browser configuration, and Argon2 asset over HTTPS. Requests for server source and the development TLS private-key file returned `404`.
 
@@ -85,7 +90,9 @@ The smoke probe checked a successful health response and confirmed that an anony
 | Error handling and logging | Send malformed requests and trigger test database and log-writer errors with synthetic secret markers. | Responses remained controlled, failed transactions left no unintended changes, and sensitive markers stayed out of log records. |
 | Server shutdown | Stop the server with an active HTTPS request, then repeat with a stalled request. | The active request finished before SQLite closed. The stalled connection closed at the deadline, and the server logged the timeout. |
 
-[Detailed test cases](SECURITY-TESTS.md) record the attempted inputs, mitigations, and comparisons with successful requests. The [verification instructions](EVIDENCE.md) explain how to rerun the suite. The [retained evidence](evidence/latest.json) identifies the tested source by its SHA-256 digest, `62db0dd55bdb64fd92dfd26f42d9557ccfb3fb8c2e480504004f733611f3f36f`.
+The deployment recovery tests initially found four failures. A missing database volume could start an empty deployment, a restored session row could reverse a logout, a lost save confirmation could create a duplicate entry, and a clock jump could delete audit archives. Each now has a passing regression test. The online backup and registration transaction also passed during concurrent edits and database page exhaustion. [Deployment recovery tests](SECURITY-TESTS.md#deployment-recovery-tests)
+
+[Detailed test cases](SECURITY-TESTS.md) record the attempted inputs, mitigations, and comparisons with successful requests. The [verification instructions](EVIDENCE.md) explain how to rerun the suite. The [retained evidence](evidence/latest.json) identifies the tested source by its SHA-256 digest, `a1cdfe3990c74c98dc94c5da8930305634fc504e5583727a7d04562622c739ce`.
 
 ### 3.2 Residual risks
 

@@ -27,10 +27,10 @@ arrays are saved in the result. See [Node test reporter documentation](https://n
 ## Retained artifact
 
 [`evidence/latest.json`](evidence/latest.json) is the current generated artifact.
-The verified run contains **116 passing Node tests, 4 passing HTTPS browser tests,
+The verified run contains **140 passing Node tests, 6 passing HTTPS browser tests,
 and a passing anonymous smoke probe**, with no failed/skipped/cancelled/TODO tests.
-The retained run completed on **29 November 2026 at 17:20:34 EET**
-(15:20:34 UTC), using Node 24.21.0, npm 11.19.0, and Chromium 158.0.8127.37 on
+The retained run completed on **30 November 2026 at 00:03:31 EET**
+(29 November at 22:03:31 UTC), using Node 24.21.0, npm 11.19.0, and Chromium 158.0.8127.37 on
 Windows x64. The [final report](FINAL-REPORT.md#31-verification-results) also
 records a separate clean installation and normal HTTPS startup.
 It records:
@@ -80,6 +80,10 @@ node -e "const fs=require('node:fs'); const {sourceSnapshot}=require('./scripts/
 | Per-user access on every vault operation | ACL-01–06: session-derived ownership, valid-guard foreign-ID attacks, unchanged records, positive owner CRUD | `test/access-control.test.js`; [two-account evidence](SECURITY-TESTS.md#two-account-access-control-verification) |
 | Structured logging and safe errors | LOG-01–07, ERR-01–03: fixed metadata projection, request correlation, redaction and failure tests | `test/security-logging.test.js`; [logging/error evidence](SECURITY-TESTS.md#structured-logging-and-error-handling) |
 | Server shutdown | Request draining, a bounded deadline, and explicit SQLite closure | [`test/shutdown.test.js`](../test/shutdown.test.js); [shutdown behavior](OPERATIONS.md#server-shutdown) |
+| Audit log retention and rotation | Byte and date boundaries, concurrent HTTPS requests, interrupted writes, disk-full recovery, and restart with a missing file or vault key. | [Audit failure cases](SECURITY-TESTS.md#audit-file-failure-tests) |
+| Deployment recovery | Missing storage volume, restored sessions, lost save confirmations, live WAL backups, registration under `SQLITE_FULL`, and clock jumps. | [Before-and-after results](SECURITY-TESTS.md#deployment-recovery-tests) |
+| Storage key separation | Restore a database-only backup, supply its original key, and verify stored records. Check that directory aliases and hard links cannot put the key inside a database backup. | [Storage tests](../test/storage-crypto.test.js) |
+| Per-account login cooldown | Verify address normalization, independent accounts, restart persistence, deadline expiry, and session denial when verification overlaps the start of a cooldown. | [Authentication tests](../test/authentication.test.js) |
 | Hybrid crypto, storage, and sessions | Reference vectors, GCM/AAD tampering, fresh schema creation, rejection of unversioned schemas, key recovery, expiry/rotation, conflict/lock races | Remaining crypto, DB, session, and vault tests listed in the artifact; [design](DESIGN.md) |
 
 Each detailed case records its attempted vector, expected/observed behavior, and

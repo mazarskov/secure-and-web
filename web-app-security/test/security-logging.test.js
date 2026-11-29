@@ -8,7 +8,8 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 const argon2 = require('argon2');
-const { openDatabase, getStorage } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
+const { getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
 const { createSecurityAudit } = require('../src/security-log');
 const { preAuthHeaders } = require('../test-support/preauth');
@@ -35,7 +36,7 @@ before(async () => {
 
 beforeEach(async () => {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'security-logging-'));
-		db = openDatabase(path.join(directory, 'test.sqlite'));
+		db = openTestDatabase(directory);
 		time = 1800000000;
 		accounts = {};
 		lines = [];
@@ -338,6 +339,7 @@ test('errors: startup failures use fixed messages rather than raw filesystem/dat
 								if (name === 'node:https') return { createServer: () => fakeServer };
 								if (name === './db') return { openDatabase() { if (stage === 'database') throw failure; return fakeDb; } };
 								if (name === './app') return { createApp: () => ({}) };
+								if (name === './audit-files') return { createAuditLog: () => ({ write() {}, close() {} }) };
 								if (name === '../config') return config;
 								throw new Error('Unexpected test module.');
 						},

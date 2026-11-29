@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { randomBytes, createHash, webcrypto } = require('node:crypto');
-const { openDatabase, getStorage } = require('../src/db');
+const { openTestDatabase } = require('../test-support/database');
+const { getStorage } = require('../src/db');
 const { createApp } = require('../src/app');
 
 let db;
@@ -23,7 +24,7 @@ beforeEach(async () => {
 		({encryptEntry, decryptEntry} = await import('../public/entry-crypto.mjs'));
 		key = await webcrypto.subtle.generateKey({name:'AES-GCM',length:256}, false, ['encrypt', 'decrypt']);
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vault-items-'));
-		db = openDatabase(path.join(directory, 'test.sqlite'));
+		db = openTestDatabase(directory);
 		time = 1800000000;
 		accounts = {};
 		for (const owner of ['a', 'b']) {
@@ -89,7 +90,7 @@ test('encrypted create/read/update/delete persists ciphertext and preserves stab
 		assert.ok(saved.updatedAt >= item.updatedAt);
 		assert.notEqual(saved.etag, item.etag);
 		assert.equal(response.headers.get('etag'), saved.etag);
-		const reopened = openDatabase(path.join(directory, 'test.sqlite'));
+		const reopened = openTestDatabase(directory);
 		try { assert.deepEqual(getStorage(reopened).openItem(reopened.prepare('SELECT * FROM vault_items').get()), Buffer.from(saved.ciphertext, 'base64')); }
 		finally { reopened.close(); }
 		assert.deepEqual(await decryptEntry(key, 'user-a', saved), edited);
@@ -144,6 +145,21 @@ test('rejects nonce reuse and duplicate IDs', async () => {
 		assert.equal((await call('/items', {method:'POST',body:await makeItem(plaintext,item.id)})).status, 409);
 		assert.equal((await call('/items', {method:'POST',body:{...await makeItem(),nonce:item.nonce}})).status, 409);
 		assert.equal((await call(`/items/${item.id}`, {method:'PUT',body:{...await makeItem(plaintext,item.id),nonce:item.nonce},headers:{'If-Match':item.etag}})).status, 409);
+});
+
+test('exact concurrent create retries share one receipt, scoped to the owner and original revision', async () => {
+		const item = await makeItem();
+		const send = owner => call('/items', {method:'POST',owner,body:item});
+		const replies = await Promise.all([send('a'), send('a')]);
+		assert.deepEqual(replies.map(r => r.status).sort(), [200,201]);
+		const receipts = await Promise.all(replies.map(r => r.json()));
+		assert.deepEqual(receipts[0], receipts[1]);
+		assert.equal(db.prepare('SELECT count(*) AS n FROM vault_items').get().n, 1);
+		assert.equal((await send('b')).status, 409);
+		const updated = await makeItem({...plaintext,title:'Later edit'}, item.id);
+		assert.equal((await call('/items/' + item.id, {method:'PUT',body:updated,headers:{'If-Match':receipts[0].item.etag}})).status, 200);
+		assert.equal((await send('a')).status, 409);
+		assert.equal((await (await call()).json()).items[0].ciphertext, updated.ciphertext);
 });
 
 test('rejects plaintext/unknown fields, malformed crypto metadata, oversized bodies, and mismatched IDs', async () => {
