@@ -331,7 +331,7 @@ test('errors: startup failures use fixed messages rather than raw filesystem/dat
 				const context = {
 						__dirname: path.join(__dirname, '../src'),
 						console: { log: value => output.push(value), error: value => output.push(value) },
-						process: { exit(code) { exits.push(code); throw stop; } },
+						process: { platform: process.platform, on() {}, exit(code) { exits.push(code); throw stop; } },
 						require(name) {
 								if (name === 'node:path') return path;
 								if (name === 'node:fs') return { readFileSync() { if (stage === 'certificate') throw failure; return Buffer.alloc(0); } };

@@ -9,17 +9,19 @@
 | XSS defences | Complete. Safe DOM rendering, URL validation, and enforced CSP; four HTTPS browser cases include independent positive controls. See [browser evidence](SECURITY-TESTS.md#csp-and-xss-browser-verification). |
 | Per-user access control on every operation | Complete. Six two-account cases attempt foreign reads, key/list access, updates, deletes, owner spoofing, and ID collisions. See [access-control evidence](SECURITY-TESTS.md#two-account-access-control-verification). |
 | Secure errors and structured logging | Complete. Generic responses, fixed JSON event fields, request correlation, and secret-exclusion/error tests. See [logging evidence](SECURITY-TESTS.md#structured-logging-and-error-handling). |
-| Security cases with attack vectors, mitigations, and results | Complete. [EVIDENCE.md](EVIDENCE.md), [SECURITY-TESTS.md](SECURITY-TESTS.md), and [latest.json](evidence/latest.json). |
+| Security cases with attack vectors, mitigations, and results | Complete. [EVIDENCE.md](EVIDENCE.md), [SECURITY-TESTS.md](SECURITY-TESTS.md), and the [checkpoint 3 test result][checkpoint-3-evidence]. |
 | Report draft with Introduction, Implementation, Security Analysis, and Conclusion | All four sections are present in [REPORT-DRAFT.md](REPORT-DRAFT.md), including methods, results, limitations, challenges, and lessons. |
 
 ## Latest verification
 
 On **15 November 2026**, `npm run test:security` passed **113 Node tests,
 4 HTTPS browser tests, and the anonymous API/log probe**, with zero failed,
-skipped, cancelled, or TODO tests. The retained [evidence](evidence/latest.json)
+skipped, cancelled, or TODO tests. The retained [evidence][checkpoint-3-evidence]
 records the exact UTC times, commands, dependency/browser versions, and source
 manifest. Installed direct dependencies match the lockfile, and executable
 source hashes are unchanged before/after the run.
+
+[checkpoint-3-evidence]: https://github.com/mazarskov/secure-and-web/blob/345bb8ef809015b8093284982ea60551b0288c87/web-app-security/docs/evidence/latest.json
 
 A separate fresh source copy passed `npm ci --no-audit --no-fund` followed by
 `npm run test:security`. Normal server startup in that copy also succeeded:
@@ -181,7 +183,7 @@ and probes a fresh anonymous app for health, authorization denial, headers, and
 safe request/log correlation. Existing per-case vectors/results are linked in a
 requirement matrix, with explicit CSRF evidence added to SECURITY-TESTS.md.
 
-The retained [latest.json](evidence/latest.json) records **113 Node tests and all
+The retained [checkpoint 3 test result][checkpoint-3-evidence] records **113 Node tests and all
 4 browser tests passing**, no skipped/cancelled/TODO cases, a successful anonymous
 probe, exact command arguments, environment/dependency versions, and a SHA-256
 manifest for the tested working-tree inputs. Direct installed versions match the

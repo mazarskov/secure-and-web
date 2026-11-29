@@ -4,91 +4,98 @@
 		<meta charset="UTF-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<title>Secure Password Manager</title>
+		<link rel="stylesheet" href="/style.css">
 		<script src="/vendor/argon2-bundled.min.js" defer></script>
 		<script src="/app.js" type="module"></script>
 		<script src="/auth.mjs" type="module"></script>
 </head>
 <body>
-		<main>
-				<h1>Secure Password Manager</h1>
-				<p>The development server is running.</p>
-				<p>Create a test account or sign in, then unlock your encrypted password vault.</p>
-				<section aria-labelledby="login-heading">
-						<h2 id="login-heading">Sign in</h2>
+		<main class="app-shell">
+				<header class="page-header">
+						<h1>Secure Password Manager</h1>
+				</header>
+				<p id="startup-status" role="status">Checking session…</p>
+				<noscript>Enable JavaScript to use the password manager.</noscript>
+				<section class="panel" id="login-view" aria-labelledby="login-heading" hidden>
+						<h2 id="login-heading" tabindex="-1">Sign in</h2>
 						<form id="login-form">
-								<p><label for="login-email">Email</label>
+								<p class="field"><label for="login-email">Email</label>
 								<input id="login-email" type="email" autocomplete="username" required></p>
-								<p><label for="login-password">Master password</label>
+								<p class="field"><label for="login-password">Master password</label>
 								<input id="login-password" type="password" autocomplete="current-password" required></p>
 								<button id="login-button" type="submit" disabled>Sign in</button>
 						</form>
-						<p id="session-status" role="status" aria-live="polite">Checking session…</p>
-						<button id="session-button" type="button" disabled>Check session</button>
-						<button id="logout-button" type="button" disabled>Log out</button>
-						<noscript>Enable JavaScript to sign in.</noscript>
+						<p class="status" id="login-status" role="status" aria-live="polite"></p>
+						<p class="form-note">New here? <a href="#register">Create an account</a></p>
 				</section>
-				<section aria-labelledby="vault-heading">
-						<h2 id="vault-heading">Vault</h2>
-						<p>After signing in, enter your master password again to unlock. Locking keeps your account signed in.</p>
-						<form id="unlock-form">
-								<label for="unlock-password">Master password</label>
-								<input id="unlock-password" type="password" autocomplete="current-password" required disabled>
-								<button id="unlock-button" type="submit" disabled>Unlock vault</button>
-						</form>
-						<p id="vault-status" role="status" aria-live="polite">Sign in to unlock your vault.</p>
-						<button id="lock-button" type="button" disabled>Lock vault</button>
-						<p id="vault-policy">The vault locks automatically after inactivity and clears displayed entries.</p>
-				</section>
-				<section id="entries-section" aria-labelledby="entries-heading" hidden>
-						<h2 id="entries-heading">Vault entries</h2>
-						<form id="entry-form">
-								<fieldset id="entry-fields" disabled>
-										<legend>Create or edit a credential</legend>
-										<p><label for="entry-title">Title</label>
-										<input id="entry-title" type="text" autocomplete="off" required></p>
-										<p><label for="entry-url">Website URL</label>
-										<input id="entry-url" type="url" autocomplete="off"></p>
-										<p><label for="entry-username">Username or email</label>
-										<input id="entry-username" type="text" autocomplete="off"></p>
-										<p><label for="entry-password">Password</label>
-										<input id="entry-password" type="password" autocomplete="off" required></p>
-										<p><label for="entry-notes">Notes</label>
-										<textarea id="entry-notes"></textarea></p>
-										<button id="save-entry" type="submit">Create entry</button>
-										<button id="cancel-entry-edit" type="button" disabled>Cancel edit</button>
-								</fieldset>
-						</form>
-						<button id="refresh-entries" type="button" disabled>Reload entries</button>
-						<p id="entry-status" role="status" aria-live="polite"></p>
-						<ul id="entry-list"></ul>
-				</section>
-				<section aria-labelledby="registration-heading">
-						<h2 id="registration-heading">Create an account</h2>
-						<p>Use test credentials with this development certificate. <span id="password-policy">Choose a master password.</span></p>
+				<section class="panel" id="registration-view" aria-labelledby="registration-heading" hidden>
+						<h2 id="registration-heading" tabindex="-1">Create an account</h2>
 						<form id="registration-form">
-								<p><label for="registration-email">Email</label>
+								<p class="field"><label for="registration-email">Email</label>
 								<input id="registration-email" type="email" autocomplete="username" required></p>
-								<p><label for="registration-password">Master password</label>
-								<input id="registration-password" type="password" autocomplete="new-password" required></p>
-								<p><label for="registration-confirmation">Confirm master password</label>
+								<p class="field"><label for="registration-password">Master password</label>
+								<input id="registration-password" type="password" autocomplete="new-password" aria-describedby="password-policy" required>
+								<span class="form-note" id="password-policy">Choose a master password.</span></p>
+								<p class="field"><label for="registration-confirmation">Confirm master password</label>
 								<input id="registration-confirmation" type="password" autocomplete="new-password" required></p>
 								<button id="registration-button" type="submit" disabled>Create account</button>
 						</form>
-						<p id="registration-status" role="status" aria-live="polite"></p>
-						<noscript>Enable JavaScript to register.</noscript>
+						<p class="status" id="registration-status" role="status" aria-live="polite"></p>
+						<p class="form-note">Use test credentials with this development certificate.</p>
+						<p class="form-note">Already registered? <a href="#sign-in">Sign in</a></p>
 				</section>
-				<section aria-labelledby="derivation-heading">
-						<h2 id="derivation-heading">Key derivation demo</h2>
-						<p>Use a test password. This demo runs locally in your browser and discards the results.</p>
-						<form id="derivation-form">
-								<label for="master-password">Test master password</label>
-								<input id="master-password" type="password" autocomplete="off" required>
-								<button id="derive-button" type="submit" disabled>Derive secrets</button>
-						</form>
-						<p id="derivation-status" role="status" aria-live="polite"></p>
-						<noscript>Enable JavaScript to use this demo.</noscript>
-				</section>
-				<p><a href="/api/health">Check server health</a></p>
+				<div class="vault-view" id="vault-view" hidden>
+						<section class="panel" aria-labelledby="vault-heading">
+								<div class="vault-header">
+										<div>
+												<h2 id="vault-heading" tabindex="-1">Vault</h2>
+												<p class="form-note" id="session-status" role="status" aria-live="polite"></p>
+										</div>
+										<div class="actions">
+												<button id="session-button" type="button" disabled>Check session</button>
+												<button id="logout-button" type="button" disabled>Log out</button>
+										</div>
+								</div>
+								<form class="unlock-form" id="unlock-form">
+										<div class="field">
+												<label for="unlock-password">Master password</label>
+												<input id="unlock-password" type="password" autocomplete="current-password" required disabled>
+										</div>
+										<button id="unlock-button" type="submit" disabled>Unlock vault</button>
+								</form>
+								<p class="status" id="vault-status" role="status" aria-live="polite">Sign in to unlock your vault.</p>
+								<button id="lock-button" type="button" hidden disabled>Lock vault</button>
+								<p class="form-note" id="vault-policy">The vault locks automatically after inactivity and clears displayed entries.</p>
+						</section>
+						<section class="panel" id="entries-section" aria-labelledby="entries-heading" hidden>
+								<h2 id="entries-heading" tabindex="-1">Vault entries</h2>
+								<form id="entry-form">
+										<fieldset id="entry-fields" disabled>
+												<legend>Create or edit a credential</legend>
+												<div class="entry-fields">
+														<p class="field"><label for="entry-title">Title</label>
+														<input id="entry-title" type="text" autocomplete="off" required></p>
+														<p class="field"><label for="entry-url">Website URL</label>
+														<input id="entry-url" type="url" autocomplete="off"></p>
+														<p class="field"><label for="entry-username">Username or email</label>
+														<input id="entry-username" type="text" autocomplete="off"></p>
+														<p class="field"><label for="entry-password">Password</label>
+														<input id="entry-password" type="password" autocomplete="off" required></p>
+														<p class="field entry-notes"><label for="entry-notes">Notes</label>
+														<textarea id="entry-notes" rows="3"></textarea></p>
+												</div>
+												<div class="actions">
+														<button id="save-entry" type="submit">Create entry</button>
+														<button id="cancel-entry-edit" type="button" disabled>Cancel edit</button>
+												</div>
+										</fieldset>
+								</form>
+								<button id="refresh-entries" type="button" disabled>Reload entries</button>
+								<p class="status" id="entry-status" role="status" aria-live="polite"></p>
+								<ul class="entry-list" id="entry-list" role="list"></ul>
+						</section>
+				</div>
+				<footer><a href="/api/health">Check server health</a></footer>
 		</main>
 </body>
 </html>

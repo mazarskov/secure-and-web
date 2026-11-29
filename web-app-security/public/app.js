@@ -1,40 +1,6 @@
 import { MASTER_PASSWORD_MIN_CHARACTERS, MASTER_PASSWORD_MAX_BYTES, EMAIL_MAX_CHARACTERS } from './settings.mjs';
-import { createKdfMetadata, deriveSecrets, createRegistrationPayload } from './crypto.mjs';
+import { createRegistrationPayload } from './crypto.mjs';
 import { getPreAuthCsrfToken } from './csrf.mjs';
-
-const form = document.querySelector('#derivation-form');
-const passwordInput = document.querySelector('#master-password');
-const button = document.querySelector('#derive-button');
-const status = document.querySelector('#derivation-status');
-
-button.disabled = false;
-
-form.addEventListener('submit', async (event) => {
-		event.preventDefault();
-		if (button.disabled) return;
-		button.disabled = true;
-		status.textContent = 'Deriving secrets…';
-		const password = passwordInput.value;
-		passwordInput.value = '';
-		let derived;
-
-		try {
-				if (new TextEncoder().encode(password).length > MASTER_PASSWORD_MAX_BYTES) {
-						status.textContent = 'Your password is too long.';
-						return;
-				}
-				const metadata = createKdfMetadata();
-				// This learning demo computes and discards secrets; it does not register an account.
-				derived = await deriveSecrets(password, metadata.salt, metadata.parameters);
-				status.textContent = 'Derived a 32-byte authentication secret and a non-exportable AES-256 wrapping key. Demo secrets discarded.';
-		} catch {
-				status.textContent = 'Derivation failed. Enter a password and use a browser with Web Crypto and WebAssembly enabled.';
-		} finally {
-				derived?.authenticationSecret.fill(0);
-				derived = null;
-				button.disabled = false;
-		}
-});
 
 const registrationForm = document.querySelector('#registration-form');
 const registrationPassword = document.querySelector('#registration-password');

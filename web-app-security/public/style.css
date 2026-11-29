@@ -1,0 +1,268 @@
+:root {
+	color-scheme: light;
+	font-family: system-ui, sans-serif;
+	line-height: 1.55;
+	color: #20252a;
+	background: #f6f6f4;
+	--surface: #fff;
+	--muted: #505960;
+	--border: #c9ccce;
+	--control-border: #798087;
+	--accent: #224968;
+	--accent-hover: #17364e;
+}
+
+*, *::before, *::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+}
+
+[hidden] {
+	display: none !important;
+}
+
+.app-shell {
+	display: grid;
+	gap: 1rem;
+	max-width: 30rem;
+	margin-inline: auto;
+	padding: clamp(1.5rem, 6vw, 3rem) clamp(1rem, 4vw, 2rem) 2rem;
+}
+
+.app-shell.vault-layout {
+	max-width: 57rem;
+}
+
+.page-header {
+	padding-block-end: .75rem;
+	border-bottom: 1px solid var(--border);
+}
+
+h1, h2, h3, p {
+	margin: 0;
+}
+
+h1 {
+	font-size: clamp(1.35rem, 5vw, 1.75rem);
+	line-height: 1.25;
+}
+
+h2 {
+	font-size: 1.3rem;
+	line-height: 1.25;
+	margin-block-end: 1rem;
+}
+
+.form-note, footer, #startup-status {
+	color: var(--muted);
+}
+
+.vault-view, .entry-fields {
+	display: grid;
+	gap: 1rem;
+}
+
+.panel {
+	min-width: 0;
+	padding: clamp(1rem, 3vw, 1.5rem);
+	background: var(--surface);
+	border: 1px solid var(--border);
+}
+
+.vault-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: .75rem 1rem;
+	padding-block-end: .85rem;
+	border-bottom: 1px solid var(--border);
+}
+
+.vault-header h2 {
+	margin-block-end: .25rem;
+}
+
+.vault-header .form-note {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+form, fieldset {
+	min-inline-size: 0;
+}
+
+.field {
+	display: grid;
+	gap: .35rem;
+	margin-block-end: .9rem;
+}
+
+label, legend {
+	font-size: .875rem;
+	font-weight: 650;
+}
+
+input, textarea, button {
+	font: inherit;
+	color: inherit;
+	border-radius: 0;
+}
+
+input, textarea {
+	width: 100%;
+	min-width: 0;
+	min-height: 2.75rem;
+	padding: .55rem .75rem;
+	background: var(--surface);
+	border: 1px solid var(--control-border);
+}
+
+textarea {
+	resize: vertical;
+}
+
+button {
+	min-height: 2.75rem;
+	padding: .5rem .9rem;
+	border: 1px solid var(--control-border);
+	background: var(--surface);
+	font-weight: 650;
+	cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+	background: #eee;
+}
+
+button[type="submit"] {
+	color: #fff;
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+button[type="submit"]:hover:not(:disabled) {
+	background: var(--accent-hover);
+	border-color: var(--accent-hover);
+}
+
+input:disabled, textarea:disabled, button:disabled {
+	color: #5e6367;
+	background: #f0f0ee;
+	border-color: var(--border);
+	cursor: default;
+}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.actions, .unlock-form {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .65rem;
+}
+
+.unlock-form {
+	align-items: end;
+	margin-block-start: 1rem;
+}
+
+.unlock-form .field {
+	flex: 0 1 24rem;
+	min-width: 0;
+	margin: 0;
+}
+
+.form-note, .status, footer {
+	font-size: .875rem;
+}
+
+p.form-note {
+	margin-block-start: .75rem;
+}
+
+.status {
+	margin-block: .85rem;
+	padding: .6rem .75rem;
+	background: #f3f4f4;
+	border-inline-start: 2px solid var(--control-border);
+	overflow-wrap: anywhere;
+}
+
+.status:empty, .entry-list:empty {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+fieldset {
+	margin: 0 0 1rem;
+	padding: 0;
+	border: 0;
+}
+
+legend {
+	padding: 0;
+	margin-block-end: .65rem;
+	color: var(--muted);
+}
+
+.entry-fields {
+	gap: .85rem 1rem;
+	margin-block-end: 1rem;
+}
+
+.entry-fields .field {
+	margin: 0;
+}
+
+.entry-notes {
+	grid-column: 1 / -1;
+}
+
+.entry-list {
+	display: grid;
+	gap: .85rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.entry-list li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .45rem .65rem;
+	padding: 1rem;
+	border: 1px solid var(--border);
+	background: #f7f7f6;
+}
+
+.entry-list :is(h3, p) {
+	flex-basis: 100%;
+	overflow-wrap: anywhere;
+}
+
+.entry-list p {
+	color: var(--muted);
+	white-space: pre-wrap;
+}
+
+.entry-list input {
+	flex: 1 1 12rem;
+}
+
+a {
+	color: var(--accent);
+	text-underline-offset: .2em;
+}
+
+@media (min-width: 44rem) {
+	.entry-fields {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}

@@ -8,7 +8,7 @@
 
 This draft covers the four sections required by [Project.pdf, §1.3](../Project.pdf).
 The implementation and results describe the source snapshot recorded on
-15 November 2026 (Tallinn time) in [the security evidence artifact](evidence/latest.json).
+15 November 2026 (Tallinn time) in [the checkpoint 3 security evidence artifact](https://github.com/mazarskov/secure-and-web/blob/345bb8ef809015b8093284982ea60551b0288c87/web-app-security/docs/evidence/latest.json).
 The report is maintained in this Markdown file for review and version control.
 Personal review and final submission formatting remain before hand-in.
 

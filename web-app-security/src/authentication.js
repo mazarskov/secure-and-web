@@ -73,9 +73,12 @@ function createAuthenticationRouter(db, sessions, preAuth) {
 								setSecurityContext(req, { reason: 'credentials_invalid' });
 								return res.status(401).json({ error: 'Invalid email or master password.' });
 						}
-						const result = sessions.issue(req, res, user);
-						preAuth.consume(req, res);
-						res.json(result);
+						// Verification yields while another login can consume the token or it can expire.
+						return preAuth.requireToken(req, res, () => {
+								const result = sessions.issue(req, res, user);
+								preAuth.consume(req, res);
+								res.json(result);
+						});
 				} catch (error) {
 						next(error);
 				} finally {

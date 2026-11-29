@@ -154,6 +154,39 @@ test('failed authentication permits a legitimate retry with the same pre-login t
 		assert.equal((await post('login', pair, JSON.stringify(loginBody))).status, 200);
 });
 
+test('overlapping logins with one pre-login token issue only one session', async (t) => {
+		const pair = await preAuthHeaders(origin);
+		const bothVerifying = Promise.withResolvers();
+		const finishVerification = Promise.withResolvers();
+		const verify = argon2.verify;
+		let started = 0;
+		t.mock.method(argon2, 'verify', async (...args) => {
+				started += 1;
+				if (started === 2) bothVerifying.resolve();
+				await finishVerification.promise;
+				return verify(...args);
+		});
+
+		const body = JSON.stringify(loginBody);
+		const attempts = [post('login', pair, body), post('login', pair, body)];
+		const firstResponse = Promise.race(attempts).then(() => false);
+		let reachedVerification;
+		try {
+				reachedVerification = await Promise.race([bothVerifying.promise.then(() => true), firstResponse]);
+		} finally {
+				finishVerification.resolve();
+		}
+		const responses = await Promise.all(attempts);
+		assert.equal(reachedVerification, true, 'both requests reach verification before either issues a session');
+		assert.deepEqual(responses.map(response => response.status).sort(), [200, 403]);
+		const accepted = responses.find(response => response.status === 200);
+		assert.ok(accepted.headers.getSetCookie().some(cookie => cookie.startsWith('__Host-session=')));
+		const denied = responses.find(response => response.status === 403);
+		assert.deepEqual(await denied.json(), { error: 'Invalid CSRF token. Please try again.' });
+		assert.equal(denied.headers.get('set-cookie'), null);
+		assert.equal(db.prepare('SELECT count(*) AS count FROM sessions').get().count, 1);
+});
+
 test('a server restart invalidates temporary pairs and a fresh token restores login', async () => {
 		const old = await preAuthHeaders(origin);
 		await stop();

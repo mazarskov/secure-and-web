@@ -38,8 +38,10 @@ that the browser supplies automatically.
 Before registration/login, fetch `/api/auth/csrf` and preserve `__Host-preauth`.
 Send the returned token in `X-CSRF-Token`. This temporary session does not
 authenticate an account; it expires after 15 minutes by default. Failed login and
-registration retain it for retry; successful login deletes it and clears its
-cookie. Fetch again before the next submission to recover from expiry/restart.
+registration retain it for retry. After verifying the password, login rechecks
+that the temporary session is still active. A successful login consumes it and
+clears its cookie. Fetch again before the next submission to recover from expiry,
+restart, or consumption by another login.
 
 Authenticated mutations instead require `__Host-session` and its own
 `X-CSRF-Token`, returned by login or `/api/auth/me`. Both cookie types use Secure,

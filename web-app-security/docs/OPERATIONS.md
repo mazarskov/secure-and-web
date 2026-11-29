@@ -56,6 +56,18 @@ and ::1; the server binds to 127.0.0.1. Its deliberately public development key
 stays outside `public/`. For validity and OpenSSL regeneration instructions, see
 [certs/dev/README.md](../certs/dev/README.md).
 
+## Server shutdown
+
+Press `Ctrl+C` in the server terminal. The server stops accepting connections,
+gives active HTTPS requests up to five seconds to finish, and closes SQLite.
+It logs `Server stopped.` after a clean shutdown. If the grace period expires,
+it closes the remaining connections, logs the timeout, and sets exit status 1.
+
+The same handler runs for Windows `Ctrl+Break` and for `SIGTERM` or `SIGHUP` when
+the platform delivers those signals. Force-kills bypass application cleanup.
+On Windows, `npm.cmd start` can show `Terminate batch job (Y/N)?` after Node has
+stopped. `node src/server.js` starts the server directly in the terminal.
+
 ## Database and server-key recovery
 
 The default database is `data/password-manager.sqlite`; SQLite requires no

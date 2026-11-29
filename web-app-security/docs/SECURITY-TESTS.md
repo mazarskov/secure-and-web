@@ -1,11 +1,9 @@
 # Security test evidence
 
-This document records completed checks. It is not a claim that all checkpoint 3
-security work is finished. SQL injection, CSP/XSS, two-account access control,
-structured logs, and error-handling evidence are recorded below. The combined
-[evidence package](EVIDENCE.md) and [generated result](evidence/latest.json) record
-the current tested source snapshot. The [report draft](REPORT-DRAFT.md) summarizes
-these results; final author review and formatting remain.
+This document records checks for SQL injection, CSP and XSS, CSRF, two-account
+access control, structured logging, and error handling. The [evidence package](EVIDENCE.md)
+and [generated result](evidence/latest.json) record the current tested source snapshot.
+The [final report](FINAL-REPORT.md) summarizes these results.
 
 ## SQL injection audit
 
@@ -209,7 +207,7 @@ separately establish the tested safe-rendering and policy-enforcement behavior.
 
 ## CSRF verification
 
-The complete run includes **15 pre-login CSRF cases**, plus authenticated CSRF
+The complete run includes **16 pre-login CSRF cases**, plus authenticated CSRF
 checks in the authentication, vault, access-control, and logging suites. Reproduce
 the focused coverage with:
 
@@ -225,13 +223,13 @@ node --test test/preauth-csrf.test.js test/authentication.test.js test/vault-ite
 | CSRF-04 | Expired/restart-invalidated pre-login state, replay after successful login, or reuse of the pre-login token for logout | Old pairs/tokens are rejected; a fresh fetch restores legitimate login. Registration/failed login permit retry; successful login consumes temporary state and issues a distinct authenticated token. |
 | CSRF-05 | Missing/forged/other-session token on logout or POST/PUT/DELETE vault mutations | `403` without unauthorized writes or logout. Correct session/token pairs permit real owner operations; tokens do not replace ownership checks. |
 | CSRF-06 | Treat a pre-login cookie as authentication, exhaust token issuance, or fill temporary-session storage | Pre-login state cannot access `/me` (`401`). Issuance hits `429` with a retry hint; capacity returns `503` without evicting existing clients. Unit checks verify capacity/expiry reclamation without conflating it with the per-IP HTTP limit. |
+| CSRF-07 | Two login submissions reach password verification with the same temporary cookie and token | The final token check lets one login issue a session. The other returns `403` with no `Set-Cookie` header, and the database contains one session. |
 
 The token/cookie lifecycle and exact request fields are in [API.md](API.md#request-protection-and-sessions).
 Both cookie types are Secure/HttpOnly/SameSite=Strict/host-only. Tests verify
 anonymous cookies grant no account access and genuine registration/login work.
-Vault unlock and the derivation demo are local-only operations, so they do not
-submit state-changing server requests. This evidence addresses the implemented
-forms/endpoints; future state-changing routes require the same review.
+Vault unlock reads the wrapped key and checks the password locally. The unlock
+form sends no state-changing server request.
 
 ## Two-account access-control verification
 

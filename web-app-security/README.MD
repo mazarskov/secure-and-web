@@ -26,15 +26,18 @@ this local demo. The bundled certificate/key are intentionally public; use test
 credentials. No certificate-generation tools or environment variables are needed.
 [Certificate details and regeneration](certs/dev/README.md).
 
-Use `npm run dev` for automatic server restarts; stop with `Ctrl+C`.
+Use `npm run dev` for automatic server restarts. Press `Ctrl+C` to stop the server
+and let it close SQLite. [Shutdown behavior](docs/OPERATIONS.md#server-shutdown)
 Health check: <https://127.0.0.1:3000/api/health> returns `{"status":"ok"}`.
 SQLite and its schema are initialized automatically; no separate database server
 is required. Dependency versions are recorded in `package-lock.json`.
 
 ## Use the app
 
-1. Create an account with an email and a master password of at least 12 characters.
-2. Sign in, then enter the master password again in **Vault** to unlock locally.
+1. From **Sign in**, choose **Create an account**. Use an email and a master
+   password of at least 12 characters.
+2. Return to **Sign in**. After signing in, enter the master password again in
+   **Vault** to unlock locally.
 3. Create an entry with a title/password and optional URL, username, and notes.
    Reveal, edit, or delete it using the entry buttons.
 4. **Lock vault** clears displayed entries while keeping the account signed in.
@@ -127,7 +130,7 @@ changing it requires a migration. [Configuration reference](docs/OPERATIONS.md#c
 ## Tests
 
 ```bash
-npm test                            # 113 Node tests
+npm test                            # 116 Node tests
 npx playwright install chromium     # only needed for browser tests
 npm run test:browser                 # 4 HTTPS browser tests
 ```
@@ -144,6 +147,6 @@ hashes and environment details; see the [evidence package](docs/EVIDENCE.md).
 - [Architecture, cryptography, and threat model](docs/DESIGN.md).
 - [API routes, payloads, CSRF/session flow, and error codes](docs/API.md).
 - [Configuration, troubleshooting, recovery, and logs](docs/OPERATIONS.md).
-- [Checkpoint 3 report draft](docs/REPORT-DRAFT.md).
+- [Final project report](docs/FINAL-REPORT.md).
 - [Checkpoint 2 verification](docs/CHECKPOINT-2-PROGRESS.md).
 - [Checkpoint 3 progress, verification, and submission checklist](docs/CHECKPOINT-3-PROGRESS.md).

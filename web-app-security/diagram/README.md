@@ -1,5 +1,8 @@
 # Repository atlas
 
+The embedded source is a snapshot from checkpoint 3 development. The
+[final report](../docs/FINAL-REPORT.md) describes the submission version.
+
 Open **[index.html](index.html)** directly in a browser. No installation, application
 server, internet connection, or build step is needed. Everything is embedded in
 that one HTML file.

@@ -102,15 +102,27 @@ async function unlock(page) {
 }
 
 async function registerAndUnlock(page) {
+		await page.locator('#login-view').waitFor();
+		assert.equal(await page.locator('#registration-view').isVisible(), false);
+		assert.equal(await page.locator('#vault-view').isVisible(), false);
+		await page.getByRole('link', { name: 'Create an account' }).click();
+		await page.locator('#registration-view').waitFor();
+		assert.equal(await page.locator('#login-view').isVisible(), false);
 		await page.locator('#registration-email').fill('browser-security@example.com');
 		await page.locator('#registration-password').fill(masterPassword);
 		await page.locator('#registration-confirmation').fill(masterPassword);
 		await submit(page, '#registration-button', '/api/auth/register', 201);
+		await page.getByRole('link', { name: 'Sign in', exact: true }).click();
 		await page.locator('#login-email').fill('browser-security@example.com');
 		await page.locator('#login-password').fill(masterPassword);
 		await submit(page, '#login-button', '/api/auth/login', 200);
 		await page.waitForFunction(() => document.querySelector('#session-status').textContent.startsWith('Signed in as'));
+		await page.locator('#unlock-form').waitFor();
+		assert.equal(await page.locator('#login-view').isVisible(), false);
+		assert.equal(await page.locator('#registration-view').isVisible(), false);
+		assert.equal(await page.locator('#entries-section').isVisible(), false);
 		await unlock(page);
+		assert.equal(await page.locator('#unlock-form').isVisible(), false);
 }
 
 async function fillEntry(page, entry) {
@@ -142,6 +154,7 @@ async function storedPayloadLifecycle({ page, db }) {
 		await assertLiteralRow(page, payload);
 		await page.reload();
 		await page.waitForFunction(() => document.querySelector('#session-status').textContent.startsWith('Signed in as'));
+		assert.equal(await page.locator('#entries-section').isVisible(), false);
 		await unlock(page);
 		await assertLiteralRow(page, payload);
 		await page.getByRole('button', { name: 'Show password', exact: true }).click();
@@ -167,7 +180,9 @@ async function storedPayloadLifecycle({ page, db }) {
 		await page.waitForFunction(() => document.querySelector('#entry-status').textContent === 'Entry deleted.');
 		assert.equal(db.prepare('SELECT count(*) AS count FROM vault_items').get().count, 0);
 		await submit(page, '#logout-button', '/api/auth/logout', 204);
-		await page.waitForFunction(() => document.querySelector('#session-status').textContent === 'Not signed in.');
+		await page.locator('#login-view').waitFor();
+		assert.equal(await page.locator('#vault-view').isVisible(), false);
+		assert.equal(await page.locator('#registration-view').isVisible(), false);
 		assert.deepEqual(imageRequests, []);
 		assert.deepEqual(await page.evaluate(() => window.__cspViolations), []);
 }

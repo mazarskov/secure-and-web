@@ -67,8 +67,7 @@ parallelism 1, a 16-byte random salt, and a 32-byte root. HKDF-SHA-256 uses the 
 salt with the labels above. The authentication output is a 32-byte array; the
 wrapping key is a non-exportable AES-GCM `CryptoKey` with `wrapKey`/`unwrapKey`
 usages. Only this parameter set is accepted for v1. Browser inputs use exact
-UTF-8 without trimming or normalization, with a 1024-byte maximum. The current
-derivation demo discards its outputs and makes no account requests. The separate
+UTF-8 without trimming or normalization, with a 1024-byte maximum. The
 registration form generates a random DEK, wraps it with AES-GCM and a fresh
 12-byte nonce, and submits the encrypted key plus public metadata and the
 password-equivalent authentication secret. The server independently hashes that
@@ -95,10 +94,10 @@ body parsing or expensive authentication work. `GET /api/auth/csrf` creates or
 reuses a short-lived `__Host-preauth` cookie (Secure, HttpOnly, SameSite=Strict,
 Path=/, no Domain). The server stores its ID hash/deadline in a bounded in-memory
 registry and verifies an HMAC token using the separate `preauth-csrf/v1` context.
-Successful login deletes this temporary session and clears its cookie before
-returning the independent authenticated session/token. Registration and failed
-login retain it for retry; expiry or restart requires a fresh token. The browser
-fetches a token before each submission. Public
+Login rechecks the temporary session after asynchronous password verification.
+Account session issuance and consumption of the temporary session run together
+without a pause. The browser fetches a token before each submission. Registration
+and failed login retain the temporary session for retry. Public
 KDF metadata uses decoys for unknown accounts; unknown and incorrect logins use
 same-cost Argon2 verification and generic errors. These measures reduce obvious
 enumeration differences but do not guarantee email privacy. The browser discards the wrapping key after login. A separate unlock form
@@ -128,8 +127,7 @@ An encrypted write already accepted by the server may complete after a local
 abort; unlocking/reloading reads the persisted result. JavaScript reference
 cleanup cannot guarantee physical erasure of strings or library/key copies.
 
-The browser's learning-only derivation demo generates/discards metadata and
-secrets without account requests. The pinned Argon2/WASM bundle is served from
+The pinned Argon2/WASM bundle is served from
 `/vendor/argon2-bundled.min.js`; no CDN or frontend build is required. Only that
 bundle is exposed from `node_modules`. Crypto reference tests compare native
 Argon2id/HKDF/AES-GCM output with the browser implementation.

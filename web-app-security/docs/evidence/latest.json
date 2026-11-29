@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "startedAt": "2026-11-15T14:20:22.047Z",
+  "startedAt": "2026-11-29T15:20:21.343Z",
   "passed": true,
   "environment": {
     "node": "24.21.0",
@@ -9,7 +9,7 @@
     "npm": "11.19.0"
   },
   "source": {
-    "sha256": "529e014e1a0c9789e2bb3fcbf1261a41731b5de76b30c20646daf55ce285b077",
+    "sha256": "62db0dd55bdb64fd92dfd26f42d9557ccfb3fb8c2e480504004f733611f3f36f",
     "files": [
       {
         "path": "browser-tests/policy-probes.js",
@@ -17,7 +17,7 @@
       },
       {
         "path": "browser-tests/security.cjs",
-        "sha256": "23766d9685aa0f8caeb40f007bd4df0836622a8c37e005adc4e4099c81a9ec2d"
+        "sha256": "5bc676653f5ab23ee9c69724eaf757335393fed94c332d046a336860fe0cd114"
       },
       {
         "path": "certs/dev/localhost-key.pem",
@@ -41,11 +41,11 @@
       },
       {
         "path": "public/app.js",
-        "sha256": "e6a6228ffaba2ead853c3844879edc1a79c104d17863cad7a4a4fe73d66f2ce3"
+        "sha256": "6d9139491d268d3d5d994c25717fcd9f730978ada71a8cd5d3e6b2c61e6d0309"
       },
       {
         "path": "public/auth.mjs",
-        "sha256": "d769bfca2c837ea6b318d90ef568a61822b31442ab980581c3b4a1fc74e3c00b"
+        "sha256": "46766e2e0731cae941d0536d097abe279ccd5271e19e0dd757b85bc5edc2930c"
       },
       {
         "path": "public/crypto.mjs",
@@ -65,7 +65,7 @@
       },
       {
         "path": "public/index.html",
-        "sha256": "fba3215e20baf7ad3bd8f3d7f8835a358a41103b2934cce76efae72d66b967d4"
+        "sha256": "12fe3729351251c92e9cda3f0814d1e6865c3b48d32f4eafedabd67a9326c32e"
       },
       {
         "path": "public/settings.mjs",
@@ -73,7 +73,7 @@
       },
       {
         "path": "public/style.css",
-        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        "sha256": "708857b8e61b99407787d685c74071e92cb22b5fec43108b334723d2e59482af"
       },
       {
         "path": "public/vault-state.mjs",
@@ -93,7 +93,7 @@
       },
       {
         "path": "src/authentication.js",
-        "sha256": "1a65648a1af22f40a46edbf900b9f47c4ea73b9342e62b1e1b1930243860eb5c"
+        "sha256": "02ba36d9f3cad1d7aa440de36b3feef670c5285abdc19f33cae86c65cff1f128"
       },
       {
         "path": "src/db.js",
@@ -113,7 +113,7 @@
       },
       {
         "path": "src/server.js",
-        "sha256": "d082990e11606be03103ef67c83ba91a7caf065dfc6b9ed79d850ed0043bc61d"
+        "sha256": "d2b79bf0066015b20fa966c9ccd935e54aa70f1757f4f119a0bc8bffefca6542"
       },
       {
         "path": "src/sessions.js",
@@ -157,7 +157,7 @@
       },
       {
         "path": "test/preauth-csrf.test.js",
-        "sha256": "ea2d5eec563985931160c018b0e32b4097f2e47fe1d4bdf99e67b5098f31ddf0"
+        "sha256": "efbd0681d044ac79ee43b06c12a542bff1df831bf899dc01db9b6c14a615143b"
       },
       {
         "path": "test/registration.test.js",
@@ -169,7 +169,11 @@
       },
       {
         "path": "test/security-logging.test.js",
-        "sha256": "87c62249f976285eed124d24528dc0859b3a02811ef637095d4417795f4003b2"
+        "sha256": "deb21400a417d82b111ff023a83c7bcfed54063cfffb0c42ad1f3512a9e8d037"
+      },
+      {
+        "path": "test/shutdown.test.js",
+        "sha256": "fa32958a13020ab14fcfae10f5d6cb8678472099d8960d0fa7e304ed447a2be5"
       },
       {
         "path": "test/sql-injection.test.js",
@@ -188,7 +192,7 @@
         "sha256": "9519c5cbab2037d6d4adf78c03309ea8dc6d1a618ac4da8520d799f80a74689d"
       }
     ],
-    "baselineCommit": "57c7c068587beaebb615357d2828fcbb875da587"
+    "baselineCommit": "345bb8ef809015b8093284982ea60551b0288c87"
   },
   "dependencies": [
     {
@@ -245,17 +249,18 @@
         "test/registration.test.js",
         "test/security-headers.test.js",
         "test/security-logging.test.js",
+        "test/shutdown.test.js",
         "test/sql-injection.test.js",
         "test/storage-crypto.test.js",
         "test/vault-items.test.js",
         "test/vault-state.test.mjs"
       ],
       "exitCode": 0,
-      "durationMs": 4756,
+      "durationMs": 6314,
       "passed": true,
       "counts": {
-        "tests": 113,
-        "pass": 113,
+        "tests": 116,
+        "pass": 116,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0,
@@ -271,7 +276,7 @@
         "browser-tests/security.cjs"
       ],
       "exitCode": 0,
-      "durationMs": 5949,
+      "durationMs": 6195,
       "passed": true,
       "counts": {
         "tests": 4,
@@ -281,7 +286,7 @@
         "skipped": 0,
         "todo": 0
       },
-      "browserVersion": "157.0.8103.51"
+      "browserVersion": "158.0.8127.37"
     }
   ],
   "smoke": {
@@ -295,11 +300,11 @@
     "headers": {
       "contentSecurityPolicy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; worker-src 'none'",
       "cacheControl": "no-store",
-      "requestId": "035d2063-7f91-4b72-8209-2a6ded33e2f1"
+      "requestId": "86252cd7-ea7d-499d-9a0b-7bf2a971b7fb"
     },
     "event": {
-      "timestamp": "2026-11-15T14:20:33.022Z",
-      "requestId": "035d2063-7f91-4b72-8209-2a6ded33e2f1",
+      "timestamp": "2026-11-29T15:20:34.114Z",
+      "requestId": "86252cd7-ea7d-499d-9a0b-7bf2a971b7fb",
       "event": "vault.items.list",
       "outcome": "denied",
       "status": 401,
@@ -313,5 +318,5 @@
     "installedDirectDependenciesMatchLock": true,
     "sourceUnchanged": true
   },
-  "finishedAt": "2026-11-15T14:20:33.041Z"
+  "finishedAt": "2026-11-29T15:20:34.133Z"
 }

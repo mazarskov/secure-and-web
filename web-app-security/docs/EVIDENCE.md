@@ -1,8 +1,7 @@
 # Security evidence package
 
-This is the entry point for checkpoint 3 security evidence. The
-[report draft](REPORT-DRAFT.md) uses this package to describe the implemented
-controls and recorded checks.
+The [final report](FINAL-REPORT.md) uses this package to connect implemented
+controls to the recorded checks.
 
 ## Reproduce the package
 
@@ -28,12 +27,12 @@ arrays are saved in the result. See [Node test reporter documentation](https://n
 ## Retained artifact
 
 [`evidence/latest.json`](evidence/latest.json) is the current generated artifact.
-The verified run contains **113 passing Node tests, 4 passing HTTPS browser tests,
+The verified run contains **116 passing Node tests, 4 passing HTTPS browser tests,
 and a passing anonymous smoke probe**, with no failed/skipped/cancelled/TODO tests.
-The current retained run completed on **15 November 2026 at 16:20:33 EET**
-(14:20:33 UTC), using Node 24.21.0, npm 11.19.0, and Chromium 157.0.8103.51 on
-Windows x64. A separate fresh installation and normal HTTPS startup were also
-verified; see [the progress note](CHECKPOINT-3-PROGRESS.md#latest-verification).
+The retained run completed on **29 November 2026 at 17:20:34 EET**
+(15:20:34 UTC), using Node 24.21.0, npm 11.19.0, and Chromium 158.0.8127.37 on
+Windows x64. The [final report](FINAL-REPORT.md#31-verification-results) also
+records a separate clean installation and normal HTTPS startup.
 It records:
 
 - UTC run times, Node/npm/platform/architecture, dependency versions, and browser version.
@@ -77,26 +76,22 @@ node -e "const fs=require('node:fs'); const {sourceSnapshot}=require('./scripts/
 | --- | --- | --- |
 | Prepared/parameterized SQL and injection attempts | SQLI-01–09: rejected/literal payloads; bound data, no unintended writes or schema changes | `test/sql-injection.test.js`; [SQL audit/cases](SECURITY-TESTS.md#sql-injection-audit) |
 | XSS defence and CSP | XSS-01–03, CSP-01: safe DOM sinks/URL validation and enforced CSP, with independent positive controls | `browser-tests/security.cjs`, `test/security-headers.test.js`; [browser evidence](SECURITY-TESTS.md#csp-and-xss-browser-verification) |
-| CSRF protection on forms/mutations | CSRF-01–06: session-bound tokens, same-origin JSON, expiry/consumption, and successful owner operations | `test/preauth-csrf.test.js`, `test/authentication.test.js`, `test/vault-items.test.js`; [CSRF cases](SECURITY-TESTS.md#csrf-verification) |
+| CSRF protection on forms/mutations | CSRF-01–07: session-bound tokens, same-origin JSON, expiry, single session issuance for overlapping logins, and successful owner operations | `test/preauth-csrf.test.js`, `test/authentication.test.js`, `test/vault-items.test.js`; [CSRF cases](SECURITY-TESTS.md#csrf-verification) |
 | Per-user access on every vault operation | ACL-01–06: session-derived ownership, valid-guard foreign-ID attacks, unchanged records, positive owner CRUD | `test/access-control.test.js`; [two-account evidence](SECURITY-TESTS.md#two-account-access-control-verification) |
 | Structured logging and safe errors | LOG-01–07, ERR-01–03: fixed metadata projection, request correlation, redaction and failure tests | `test/security-logging.test.js`; [logging/error evidence](SECURITY-TESTS.md#structured-logging-and-error-handling) |
+| Server shutdown | Request draining, a bounded deadline, and explicit SQLite closure | [`test/shutdown.test.js`](../test/shutdown.test.js); [shutdown behavior](OPERATIONS.md#server-shutdown) |
 | Hybrid crypto, storage, and sessions | Reference vectors, GCM/AAD tampering, fresh schema creation, rejection of unversioned schemas, key recovery, expiry/rotation, conflict/lock races | Remaining crypto, DB, session, and vault tests listed in the artifact; [design](DESIGN.md) |
 
 Each detailed case records its attempted vector, expected/observed behavior, and
 mitigation. The artifact supplies a current aggregate result for that tested
 source snapshot rather than replacing the case descriptions with a pass count.
 
-## Scope and outstanding work
+## Scope
 
-Node integration tests and the anonymous probe use loopback HTTP. The browser
-suite uses HTTPS with the bundled development certificate accepted inside its
-isolated context; this does not establish a production-trusted TLS identity.
+Most Node integration tests and the anonymous probe use loopback HTTP. The
+shutdown integration tests and the browser suite use HTTPS with the bundled
+development certificate accepted inside the isolated test environment. This
+demonstrates local TLS with a development identity.
 Tests cover the documented routes/payloads on the recorded Windows/Chromium setup,
 not all browsers, deployment environments, or possible attacks. The artifact is
 a local verification record, not a signed audit or a production penetration test.
-
-The [report draft](REPORT-DRAFT.md) distinguishes server decryption of its outer
-storage layer from browser decryption of credentials. The complete draft is
-maintained in Markdown with confirmed author details; personal review and final
-submission formatting remain. The separate development-certificate acceptance
-question remains recorded in [the progress note](CHECKPOINT-3-PROGRESS.md#development-certificate-confirmation).
