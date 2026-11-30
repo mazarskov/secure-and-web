@@ -51,7 +51,7 @@ safe shape; unexpected bodies/logs are discarded.
 
 The source digest describes actual files, including uncommitted source changes;
 `baselineCommit` is context, not a claim that HEAD alone produced this result.
-Standard `data/`, `secrets/`, `node_modules/`, and documentation/output directories
+Standard `.runtime/`, `node_modules/`, and documentation/output directories
 are outside the source inventory. Installed direct versions are compared with
 the lockfile; this does not hash the complete dependency installation.
 

@@ -210,7 +210,7 @@ API responses contain the inner browser ciphertext after server-layer decryption
 A client-wrapped DEK remains 48 bytes on the API and becomes 80 bytes at rest.
 
 The demo reads its pre-provisioned key from the repository's ignored
-`.demo-secrets/web-app-security/` directory. An absolute `STORAGE_KEY_FILE`
+`.runtime/web-app-security/secrets/` directory. An absolute `STORAGE_KEY_FILE`
 path selects another location, including a read-only secret mount. The file
 must reside outside the application and database directories, including
 resolved paths. Startup
@@ -225,7 +225,7 @@ rotation is a future maintenance workflow, not currently automated.
 
 `src/security-log.js` assigns server-generated request IDs and writes allowlisted
 JSON request security events. The HTTPS server writes the same line to stdout
-and a rotating file under `logs/audit/`. Route labels and fixed reasons describe
+and a rotating file under `.runtime/web-app-security/logs/audit/`. Route labels and fixed reasons describe
 auth/vault outcomes without raw URLs, bodies, headers, secrets, or exceptions.
 The direct socket supplies the source address; account IDs come from server
 resolution. Successful static/health requests are omitted. Tests inject writers

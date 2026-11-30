@@ -24,9 +24,10 @@ limits read the same configuration as validation.
 
 The backend imports configuration directly. Browser modules use
 `public/settings.mjs` and an ESM projection at `/config.js`, which exposes only
-`public` and `protocol`. The default database path resolves relative to the app.
-The demo key path resolves relative to the application, independently of the
-launch directory. To override it, set `STORAGE_KEY_FILE` in the server environment.
+`public` and `protocol`. `RUNTIME_DIRECTORY` resolves relative to the app, and
+`DATABASE_FILE` resolves inside that runtime directory. These paths are therefore
+independent of the launch directory. To override the demo key, set
+`STORAGE_KEY_FILE` in the server environment.
 
 Numeric settings must be positive integers. Invalid timers, unsupported TLS or
 crypto formats, and a vault body cap too small for Base64-expanded ciphertext
@@ -71,15 +72,16 @@ stopped. `node src/server.js` starts the server directly in the terminal.
 
 ## Database and server-key recovery
 
-The default database is `data/password-manager.sqlite`; SQLite requires no
-separate server or manual schema setup. Foreign keys and STRICT tables enforce
+The default database is `.runtime/web-app-security/database/password-manager.sqlite`
+at the repository root; SQLite requires no separate server or manual schema setup.
+Foreign keys and STRICT tables enforce
 storage constraints; WAL supports concurrent reads. See the README's
 [table schemas](../README.MD#table-schemas) and [src/db.js](../src/db.js).
 
 The default demo database reads a regular 32-byte key from
-`../.demo-secrets/web-app-security/server-storage.key`, relative to the app.
-Git ignores that directory. Exclude it from full-checkout archives and back
-it up separately. For a custom database path, supply an explicit key path.
+`../.runtime/web-app-security/secrets/server-storage.key`, relative to the app.
+Git ignores the runtime directory. Exclude its `secrets/` subtree from database
+backups and back the key up separately. For a custom database path, supply an explicit key path.
 `STORAGE_KEY_FILE` takes an absolute path outside both the application and
 database directories. A read-only secret mount works. A separately managed
 mount also separates the key from a full-disk image of the app host.
@@ -96,18 +98,18 @@ beside a custom database. Copy the original key to the configured destination.
 For the former default, run this from the app directory in either shell:
 
 ```sh
-node -e "const fs = require('node:fs'), dst = process.env.STORAGE_KEY_FILE || '../.demo-secrets/web-app-security/server-storage.key'; fs.mkdirSync(require('node:path').dirname(dst), { recursive: true, mode: 0o700 }); fs.copyFileSync('secrets/server-storage.key', dst, fs.constants.COPYFILE_EXCL)"
+node -e "const fs = require('node:fs'), dst = process.env.STORAGE_KEY_FILE || '../.runtime/web-app-security/secrets/server-storage.key'; fs.mkdirSync(require('node:path').dirname(dst), { recursive: true, mode: 0o700 }); fs.copyFileSync('secrets/server-storage.key', dst, fs.constants.COPYFILE_EXCL)"
 ```
 
 Start the app, unlock the existing vault and verify an entry. After successful
 recovery, retire the legacy key copy. Older backups containing the key still
 need protection. A custom key path must also be set in the service environment.
 
-**Brand-new vault only.** In a private directory, provision a fresh key once.
-The exclusive create protects any existing key at the destination.
+**Brand-new vault only.** The normal demo setup provisions a fresh key and
+initializes SQLite in one step. It verifies an existing pair without replacing it:
 
 ```sh
-node -e "const fs = require('node:fs'), dst = process.env.STORAGE_KEY_FILE || '../.demo-secrets/web-app-security/server-storage.key'; fs.mkdirSync(require('node:path').dirname(dst), { recursive: true, mode: 0o700 }); fs.writeFileSync(dst, require('node:crypto').randomBytes(32), { flag: 'wx', mode: 0o600 })"
+npm run setup
 ```
 
 Back up the original server key securely and separately alongside a matching,
@@ -132,7 +134,8 @@ from older snapshots. It refuses to replace an existing database or publish
 over leftover sidecars. Start the server, sign in, unlock and verify an entry.
 
 **Session state.** The live server keeps a second copy of each active session
-ID hash in `runtime/session-authority/`, outside the vault data directory.
+ID hash in `.runtime/web-app-security/session-authority/`, outside the vault
+database directory.
 A session needs a matching grant there. Logout, rotation and deletion remove
 the corresponding grant. If an old vault database is put back at the same
 path, the current grants still enforce later logouts. Ordinary restarts retain
@@ -148,8 +151,9 @@ See [DESIGN.md](DESIGN.md#server-storage-encryption) for the outer envelope form
 
 ## Database initialization and local reset
 
-After provisioning the key for a **new** installation, run `npm run db:init`.
-This creates the current schema and sets `PRAGMA user_version = 1`. Normal
+For a **new** demo installation, run `npm run setup`. For an externally managed
+key, provision it first and run `npm run db:init`. Initialization creates the
+current schema and sets `PRAGMA user_version = 1`. Normal
 startup requires the initialized database and exits before HTTPS listens if
 the database is missing or empty. For an established deployment with a missing
 volume, reattach the volume or restore its backup. Reopening a current database preserves its records
@@ -159,16 +163,18 @@ legacy migration and automatic migration backups have been removed.
 
 To reset local test data, stop the server, then delete the configured SQLite
 file and any matching `-wal`, `-shm`, or `-journal` sidecars. The default is
-`data/password-manager.sqlite`. Run `npm run db:init` to deliberately create an
-empty database before starting again. The independent server storage key may remain
-in place and be reused. Database deletion does not guarantee physical erasure
+`.runtime/web-app-security/database/password-manager.sqlite` at the repository
+root. Run `npm run db:init` to deliberately create an empty database before
+starting again. To reset the entire local demo, remove
+`.runtime/web-app-security/` and rerun `npm run setup`. Database deletion does
+not guarantee physical erasure
 from storage media or existing backups.
 
 ## Security logs
 
 The HTTPS server writes each redacted event as one JSON line to stdout and to
-`logs/audit/` under the application directory. Startup and shutdown messages
-stay on the console. Git ignores the log directory, and Express serves public
+`.runtime/web-app-security/logs/audit/` at the repository root. Startup and
+shutdown messages stay on the console. Git ignores the runtime directory, and Express serves public
 assets from a separate directory. The files contain source IP addresses and
 internal account IDs. Restrict access to the service account and authorized
 operators. Newly created directories request mode 0700 and files request 0600

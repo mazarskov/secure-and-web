@@ -1,10 +1,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { runtimeDirectory } = require('./runtime-paths');
 
 const initializedConnections = new WeakSet();
 
-function attachSessionAuthority(db, root = path.join(__dirname, '..')) {
+function attachSessionAuthority(db, root = runtimeDirectory) {
 	if (initializedConnections.has(db)) return;
 
 	const grantFile = prepareGrantFile(root, db.name);
@@ -20,7 +21,7 @@ function attachSessionAuthority(db, root = path.join(__dirname, '..')) {
 }
 
 function prepareGrantFile(root, vaultFile) {
-	const directory = path.join(fs.realpathSync.native(root), 'runtime', 'session-authority');
+	const directory = path.join(fs.realpathSync.native(root), 'session-authority');
 	fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const resolvedDirectory = fs.realpathSync.native(directory);
 	if (path.relative(directory, resolvedDirectory) !== '') {

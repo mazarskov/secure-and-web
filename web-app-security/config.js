@@ -26,7 +26,8 @@ const config = {
 						"form-action 'self'",
 						"worker-src 'none'",
 				].join('; '),
-				DATABASE_FILE: 'data/password-manager.sqlite',
+				RUNTIME_DIRECTORY: '../.runtime/web-app-security',
+				DATABASE_FILE: 'database/password-manager.sqlite',
 				AUDIT_LOG_MAX_BYTES: 1024 * 1024,
 				AUDIT_LOG_MAX_FILES: 10,
 				AUDIT_LOG_RETENTION_DAYS: 7,
@@ -61,7 +62,7 @@ const config = {
 		},
 };
 
-const textSettings = new Set(['HOST', 'MIN_TLS_VERSION', 'CONTENT_SECURITY_POLICY', 'DATABASE_FILE', 'CERTIFICATE_DIRECTORY', 'CERTIFICATE_FILE', 'PRIVATE_KEY_FILE', 'algorithm']);
+const textSettings = new Set(['HOST', 'MIN_TLS_VERSION', 'CONTENT_SECURITY_POLICY', 'RUNTIME_DIRECTORY', 'DATABASE_FILE', 'CERTIFICATE_DIRECTORY', 'CERTIFICATE_FILE', 'PRIVATE_KEY_FILE', 'algorithm']);
 const nestedSettings = new Set(['ENTRY_LIMITS', 'AUTH_HASH_OPTIONS']);
 for (const group of [config.public, config.server, config.public.ENTRY_LIMITS, config.server.AUTH_HASH_OPTIONS, config.protocol.KDF_PARAMETERS]) {
 		for (const [name, value] of Object.entries(group)) {

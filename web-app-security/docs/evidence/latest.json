@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "startedAt": "2026-11-29T22:03:13.635Z",
+  "startedAt": "2026-11-30T10:14:48.249Z",
   "passed": true,
   "environment": {
     "node": "24.21.0",
@@ -9,7 +9,7 @@
     "npm": "11.19.0"
   },
   "source": {
-    "sha256": "a1cdfe3990c74c98dc94c5da8930305634fc504e5583727a7d04562622c739ce",
+    "sha256": "0d7e4347c694155d5c32990449857a5630cb10bc795527c1f75423dbcbac1ae5",
     "files": [
       {
         "path": "browser-tests/policy-probes.js",
@@ -29,7 +29,7 @@
       },
       {
         "path": "config.js",
-        "sha256": "ca01ed5dd0760f66c086b1a9a6843d2c8e69cb5f11208bc182cb336da6814628"
+        "sha256": "7530e0461c20af9dfa2db3b8b64c0d236847f8ded639a1e78a7b3cee60fc1a1c"
       },
       {
         "path": "package-lock.json",
@@ -37,7 +37,7 @@
       },
       {
         "path": "package.json",
-        "sha256": "da0758c3bfbde84513dfe906f6ac718410a6f27f9c7192660d9011e5472494ca"
+        "sha256": "3118be565647c229416705f95aabda520e1dbb84959e649c63aada5944a025c3"
       },
       {
         "path": "public/app.js",
@@ -88,12 +88,16 @@
         "sha256": "1066f1ed72080b9a5d64e94cafbb2c03f3c1ad00d09724f7f9d39f1ab7f6bc6d"
       },
       {
+        "path": "scripts/setup.cjs",
+        "sha256": "74debb7cc61f663b6d03139260ddf62985781d0951e8340dbed144b9fe1aff1d"
+      },
+      {
         "path": "src/app.js",
         "sha256": "9284e2ea3b834f570d3ae7e9f0bce8eb8260c7506c1141755f7c5bbdd470a60b"
       },
       {
         "path": "src/audit-files.js",
-        "sha256": "0c9628cb41a0141f18bb0200436bc198ef09eed12a8de8cabb115d6580117ae4"
+        "sha256": "bb9a1213554fd3aa0c1e5a5f4a30b02da70ca21051e886853f22c16ad7c12c3c"
       },
       {
         "path": "src/auth-input.js",
@@ -105,7 +109,7 @@
       },
       {
         "path": "src/db.js",
-        "sha256": "5268cad3e3575bc7d75c4d87ae6f41256a9800e104748b247f13cc9fbfdc4e54"
+        "sha256": "18d5df5d8eb1869724b96596cba2b22a6091175413de14738b4e8d7f18f6e009"
       },
       {
         "path": "src/login-throttle.js",
@@ -120,6 +124,10 @@
         "sha256": "7501d3a927267260ff8244d7f94b3ddd7208e59f1e60563ddc65a80b375e7967"
       },
       {
+        "path": "src/runtime-paths.js",
+        "sha256": "a8d1f33ddc0db67e01cac0fbe0e968d1ef22a16e306372d6e04a29a4fb99df83"
+      },
+      {
         "path": "src/security-log.js",
         "sha256": "a6fa6da0ee56714e3acb6729d329a15989c41554fc814a22be9c68b842d454a4"
       },
@@ -129,7 +137,7 @@
       },
       {
         "path": "src/session-authority.js",
-        "sha256": "8c40d8065971cd57fcaf243241c1c0ddc66d4b029e69b34d2e5bf9fc52e5c89b"
+        "sha256": "d55900dac46feb8904e31066b19c8d6fbc745bbee6ba452a61315e3d871da102"
       },
       {
         "path": "src/sessions.js",
@@ -161,7 +169,7 @@
       },
       {
         "path": "test/audit-restart.test.js",
-        "sha256": "0c585ac12cedc0ca248ae9cc4e060452d3e02e20d436c669872c3fd6adfc7d6d"
+        "sha256": "809e4857994265821f06baba676e72ff2893a371dc3f11d48dd239335e607ea9"
       },
       {
         "path": "test/authentication.test.js",
@@ -224,7 +232,7 @@
         "sha256": "9519c5cbab2037d6d4adf78c03309ea8dc6d1a618ac4da8520d799f80a74689d"
       }
     ],
-    "baselineCommit": "2d64ba849ebe7a64e08364d973d81f68d42f6f62"
+    "baselineCommit": "1a89e7f101d43a2edad609908d7cf6a73818c9cf"
   },
   "dependencies": [
     {
@@ -291,7 +299,7 @@
         "test/vault-state.test.mjs"
       ],
       "exitCode": 0,
-      "durationMs": 7740,
+      "durationMs": 7461,
       "passed": true,
       "counts": {
         "tests": 140,
@@ -311,7 +319,7 @@
         "browser-tests/security.cjs"
       ],
       "exitCode": 0,
-      "durationMs": 9474,
+      "durationMs": 9532,
       "passed": true,
       "counts": {
         "tests": 6,
@@ -335,11 +343,11 @@
     "headers": {
       "contentSecurityPolicy": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; worker-src 'none'",
       "cacheControl": "no-store",
-      "requestId": "e08e7d2f-e651-4ebf-bad6-4c12b9a79442"
+      "requestId": "c88adfcc-eee8-40d6-b4b3-3fbe1d1f6a4e"
     },
     "event": {
-      "timestamp": "2026-11-29T22:03:31.111Z",
-      "requestId": "e08e7d2f-e651-4ebf-bad6-4c12b9a79442",
+      "timestamp": "2026-11-30T10:15:05.520Z",
+      "requestId": "c88adfcc-eee8-40d6-b4b3-3fbe1d1f6a4e",
       "event": "vault.items.list",
       "outcome": "denied",
       "status": 401,
@@ -353,5 +361,5 @@
     "installedDirectDependenciesMatchLock": true,
     "sourceUnchanged": true
   },
-  "finishedAt": "2026-11-29T22:03:31.128Z"
+  "finishedAt": "2026-11-30T10:15:05.543Z"
 }

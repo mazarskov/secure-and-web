@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "setup": "node scripts/setup.cjs",
     "db:init": "node scripts/database.cjs init",
     "db:backup": "node scripts/database.cjs backup",
     "db:restore": "node scripts/database.cjs restore",

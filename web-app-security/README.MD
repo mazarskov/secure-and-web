@@ -7,7 +7,8 @@ Implemented: registration/login/logout, encrypted credential CRUD, password
 masking, automatic vault locking, per-user access controls, CSRF protection, CSP,
 and structured security logs. Password generation and MFA remain optional future work.
 
-The HTTPS server keeps redacted audit events in `logs/audit/` for up to seven
+The HTTPS server keeps redacted audit events in `.runtime/web-app-security/logs/audit/`
+at the repository root for up to seven
 UTC dates, capped at ten 1 MiB files. It also writes the same events to the
 console. [Retention and recovery](docs/OPERATIONS.md#security-logs).
 
@@ -22,14 +23,16 @@ are unavailable; see [troubleshooting](docs/OPERATIONS.md#troubleshooting).
 git clone https://github.com/mazarskov/secure-and-web
 cd secure-and-web/web-app-security
 npm ci
+npm run setup
+npm start
 ```
 
-For a new vault, follow the [one-time key setup](docs/OPERATIONS.md#database-and-server-key-recovery),
-run `npm run db:init` once, then run `npm start`. For an existing installation,
-start with the original database and storage key. Disaster recovery uses
-`npm run db:restore -- <snapshot-file>` before startup.
-The demo uses `.demo-secrets/web-app-security/server-storage.key` at the
-repository root. You can override the path with `STORAGE_KEY_FILE`.
+`npm run setup` is safe to rerun: it creates the demo key and database only when
+they are missing, and otherwise verifies that the existing pair is readable.
+For an existing installation, restore the original database and storage key
+instead of creating a new pair. Disaster recovery uses
+`npm run db:restore -- <snapshot-file>` before startup. You can override the key
+path with the absolute `STORAGE_KEY_FILE` environment variable.
 
 Open **<https://127.0.0.1:3000>**. Accept the self-signed certificate warning for
 this local demo. The bundled certificate/key are intentionally public; use test
@@ -66,9 +69,12 @@ The final design is **hybrid encryption**:
   and already-wrapped vault key before SQLite storage, removing only its own layer
   on reads. The master password and unwrapped vault key stay in the browser.
 
-The database defaults to `data/password-manager.sqlite`. Its server key lives
-outside the application folder. Back up the key separately from SQLite.
-Exclude `.demo-secrets/` when archiving the whole repository directory.
+All generated demo files are grouped under `.runtime/web-app-security/` at the
+repository root: `database/` contains SQLite, `logs/` contains audit output,
+`session-authority/` contains revocation state, and `secrets/` contains the
+server storage key. The key remains outside the application and database
+directories; back it up separately from SQLite. Git ignores the whole runtime
+folder, and deleting it resets all local demo data.
 [Backup and recovery instructions](docs/OPERATIONS.md#database-and-server-key-recovery).
 
 | Table | Stores |

@@ -1,13 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { server: settings } = require('../config');
+const { runtimeDirectory } = require('./runtime-paths');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
 const AUDIT_FILENAME = /^audit-\d{4}-\d{2}-\d{2}-(?<sequence>\d{8}|current)\.jsonl$/;
 const utcDate = time => new Date(time).toISOString().slice(0, 10);
 
-// Only the app-owned logs/audit subtree is created. Reject directory links before
+// Only the runtime-owned logs/audit subtree is created. Reject directory links before
 // descending, including a Windows junction pointing into the public web root.
 function ensureDirectory(root) {
 		let directory = root;
@@ -108,7 +109,7 @@ function archiveCurrentFile(directory, prefix, names) {
 		names[index] = archive;
 }
 
-function createAuditLog(root = path.resolve(__dirname, '..'), {
+function createAuditLog(root = runtimeDirectory, {
 		maxBytes = settings.AUDIT_LOG_MAX_BYTES, maxFiles = settings.AUDIT_LOG_MAX_FILES,
 		days = settings.AUDIT_LOG_RETENTION_DAYS, now = Date.now, monotonic = () => performance.now(),
 		stdout = line => process.stdout.write(line), warn = line => process.stderr.write(line),

@@ -1,4 +1,4 @@
-# Logs
+# Logs (legacy in-project location; current demo state is ../.runtime/)
 logs
 *.log
 npm-debug.log*
@@ -149,9 +149,7 @@ certs/dev/*
 !certs/dev/localhost-key.pem
 !certs/dev/README.md
 
-# Local SQLite database, including journal/WAL sidecar files
+# Legacy runtime locations from older checkouts
 /data/
-
-# Private server encryption key; back up separately, never commit
 /secrets/
 /runtime/session-authority/

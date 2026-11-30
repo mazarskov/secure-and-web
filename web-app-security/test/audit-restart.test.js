@@ -20,9 +20,10 @@ function demo(t) {
 		for (const name of ['src', 'config.js', 'certs/dev', 'scripts/database.cjs']) {
 				fs.cpSync(path.join(project, name), path.join(app, name), { recursive: true });
 		}
+		const runtime = path.join(root, '.runtime', 'web-app-security');
 		const key = path.join(root, 'original.key');
 		fs.writeFileSync(key, randomBytes(32), { flag: 'wx', mode: 0o600 });
-		const filename = path.join(app, 'data', 'password-manager.sqlite');
+		const filename = path.join(runtime, 'database', 'password-manager.sqlite');
 		const db = openDatabase(filename, { storageKeyFile: key, initialize: true });
 		try {
 				const nonce = Buffer.alloc(12);
@@ -31,7 +32,7 @@ function demo(t) {
 				db.prepare('INSERT INTO vault_items (id,user_id,ciphertext,nonce,crypto_version) VALUES (?,?,?,?,1)')
 						.run('entry', 'owner', envelope, nonce);
 		} finally { db.close(); }
-		return { app, key, filename, directory: path.join(app, 'logs/audit') };
+		return { app, key, filename, directory: path.join(runtime, 'logs/audit') };
 }
 
 // Use the real HTTPS entry point, isolated paths, a small rotation threshold,

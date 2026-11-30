@@ -42,7 +42,7 @@ Before writing to SQLite, the server applies a second AES-256-GCM layer to each 
 | `sessions` | SHA-256 session identifiers, account IDs, activity timestamps, and absolute expiry. |
 | `login_throttle` | Keyed account identifiers and deadlines for recent failures and active cooldowns. |
 
-The demo reads its pre-provisioned storage key from the repository's ignored `.demo-secrets/web-app-security/` directory, outside the app and its database. An existing encrypted database requires its original key. Startup authenticates stored envelopes. Recovery requires a consistent database backup and the separately backed-up key. [Recovery instructions](OPERATIONS.md#database-and-server-key-recovery)
+The demo reads its pre-provisioned storage key from the repository's ignored `.runtime/web-app-security/secrets/` directory, outside the app and its database directory. The same runtime root groups the database, logs, and revocation state into separate subdirectories. An existing encrypted database requires its original key. Startup authenticates stored envelopes. Recovery requires a consistent database backup and the separately backed-up key. [Recovery instructions](OPERATIONS.md#database-and-server-key-recovery)
 
 ### 2.2 Authentication, sessions, and CSRF
 

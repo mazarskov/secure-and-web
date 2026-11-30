@@ -1,12 +1,12 @@
 const Database = require('better-sqlite3');
 const fs = require('node:fs');
 const path = require('node:path');
-const { server: settings } = require('../config');
 const { loadStorageEncryption } = require('./storage-crypto');
+const { databaseFile, demoKeyFile } = require('./runtime-paths');
 const storageByDatabase = new WeakMap();
 
-const defaultDatabasePath = path.resolve(__dirname, '..', settings.DATABASE_FILE);
-const demoKeyPath = path.resolve(__dirname, '../../.demo-secrets/web-app-security/server-storage.key');
+const defaultDatabasePath = databaseFile;
+const demoKeyPath = demoKeyFile;
 
 function openDatabase(filename = defaultDatabasePath, { storageKeyFile = process.env.STORAGE_KEY_FILE, initialize = false } = {}) {
 		const keyFile = storageKeyFile ?? (path.resolve(filename) === defaultDatabasePath ? demoKeyPath : undefined);
