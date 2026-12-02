@@ -10,7 +10,7 @@ Sections 1–5 retain the checkpoint 1 design, with corrections for checkpoint 2
 
 The project is a single-user, offline command-line password manager that stores one encrypted vault on a local device. Planned operations are `init`, `add`, `list`, `get`, `update`, `delete`, `lock`, `unlock` and `change-master`. Credentials are stored as a label, account name, password, and optional URL/notes.
 
-Checkpoint 2 implements only `init`, `add`, `list`, `get` and `help`. Each vault command authenticates as needed, performs one operation, then wipes sensitive state and exits. Persistent sessions, explicit `lock`/`unlock`, `update`, `delete` and `change-master` remain future work. Passwords are never displayed, including by `get`.
+Checkpoint 2 will implement `init`, `add`, `list`, `get` and `help`. Each vault command will authenticate as needed, perform one operation, then wipe sensitive state and exit. Persistent sessions, explicit `lock`/`unlock`, `update`, `delete` and `change-master` remain future work. The interface will display passwords as `[hidden]`, including in `get`.
 
 The security objectives are confidentiality and integrity of vault contents at rest:
 
@@ -116,6 +116,14 @@ The full fixed header (76 bytes) is supplied as **AEAD associated data**, bindin
 
 After successful AEAD verification, plaintext is decoded using the exact record schema in section 6.3 (no NUL-terminated strings on disk). The vault stores no master-password hash or recoverable master password. An incorrect master password and failed ciphertext authentication produce the same unlock failure. Save must generate a fresh random nonce for every encryption under a given key; changing the master password in a future checkpoint requires new salt, new derived key, and re-encryption. Fresh salt/nonce are generated using libsodium's CSPRNG.
 
+### Storage behavior on local filesystems
+
+The storage layer validates the header and file length before allocating a ciphertext buffer. Writers hold a lock next to the vault from the start of the read–modify–save operation. The empty lock file stays on disk so each writer opens the same lock. Both backends flush a same-directory temporary file before publishing it. Creation refuses to replace an existing file.
+
+POSIX creates files with owner-only permissions, uses a hard link to publish a new vault, and renames the temporary file over an existing vault when saving. It attempts to flush the directory after publication. This requires a local filesystem with hard-link and rename support.
+
+Windows uses UTF-8 paths converted to UTF-16 within the standard Win32 path limit. New files get a protected ACL granting access to the owner and SYSTEM on filesystems that support Windows ACLs. The backend flushes the temporary file and requests a write-through move within the same directory. Power-loss durability depends on the filesystem and device. [Win32 file moves](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw)
+
 ## 5. Cryptographic scheme and dependency justification
 
 - Initialize libsodium with `sodium_init()` and fail closed if initialization fails.
@@ -196,10 +204,25 @@ An empty encrypted vault is 97 bytes: 76-byte header + 5-byte payload + 16-byte 
 - Creation uses Argon2id version 1.3 explicitly, with `opslimit = 3` and `memlimit = 67,108,864` bytes (64 MiB), producing a 32-byte key. These are project defaults, not a claim of measured performance on supported machines.
 - Accepted stored costs are `3 <= opslimit <= 6` and `67,108,864 <= memlimit <= 268,435,456` bytes (64–256 MiB inclusive), additionally constrained by the library's supported limits and platform representation. Reject out-of-policy values before allocation or KDF work; never clamp them or substitute defaults.
 - Store numeric costs and map on-disk algorithm ID `1` explicitly to `crypto_pwhash_ALG_ARGON2ID13`; never assume library enum values match file IDs. Ordinary saves retain the authenticated salt and costs, while generating a new nonce.
-- During step 5, measure creation defaults and maximum accepted costs on available target environments and record hardware, elapsed time and failures. If this shows the policy needs revision, propose a documented change before altering it. Never silently lower costs on memory-allocation failure.
+- If measurements show the policy needs revision, propose a documented change before altering it. A memory-allocation failure ends the operation with the configured cost intact.
 - Salt and nonce generation use libsodium randomness. There is no standalone password verifier, password recovery mechanism or weaker fallback scheme.
 
 API references: [libsodium password-based key derivation](https://doc.libsodium.org/password_hashing/default_phf) and [XChaCha20-Poly1305 authenticated encryption](https://doc.libsodium.org/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction). The numeric acceptance policy above is a project decision.
+
+#### Argon2id benchmarks
+
+The measurements below are three separate process runs per cost on one Intel
+Core i5-13600K. Times include process startup and one key derivation. All runs
+succeeded, and the configured costs are unchanged.
+
+| Environment | Default (3 passes, 64 MiB) | Maximum (6 passes, 256 MiB) |
+| --- | ---: | ---: |
+| Windows 11 Pro, 31.7 GiB RAM, libsodium 1.0.20 | 95 ms median (94–110 ms) | 689 ms median (682–702 ms) |
+| Ubuntu 26.04.1 under WSL 2, 15.5 GiB RAM, libsodium 1.0.18 | 70 ms median (69–73 ms) | 548 ms median (530–608 ms) |
+
+Build the `pm_test_encryption` test executable and time it with
+`benchmark-default` or `benchmark-max` to repeat these measurements. The timing
+driver uses a synthetic passphrase.
 
 ### 6.6 Errors and exit codes
 

@@ -2,6 +2,19 @@ add_executable(pm_test_cli test_cli.c)
 target_link_libraries(pm_test_cli PRIVATE pm_cli pm_warnings)
 add_test(NAME cli_and_text COMMAND pm_test_cli)
 
+add_executable(pm_test_storage test_storage.c)
+target_link_libraries(pm_test_storage PRIVATE pm_core pm_warnings)
+add_test(NAME vault_storage COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_PROGRAM=$<TARGET_FILE:pm_test_storage>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/run_vault_test.cmake")
+
+add_executable(pm_test_encryption test_encryption.c)
+target_link_libraries(pm_test_encryption PRIVATE pm_core pm_warnings)
+add_test(NAME vault_encryption COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_PROGRAM=$<TARGET_FILE:pm_test_encryption>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/run_vault_test.cmake")
+set_tests_properties(vault_storage vault_encryption PROPERTIES TIMEOUT 30)
+
 # Test-only prompt driver: never linked into the shipped CLI.
 add_executable(pm_terminal_probe terminal_probe.c)
 target_link_libraries(pm_terminal_probe PRIVATE pm_cli pm_warnings)

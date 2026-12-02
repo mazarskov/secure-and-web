@@ -1,0 +1,23 @@
+string(RANDOM LENGTH 16 ALPHABET "0123456789abcdef" test_id)
+set(scratch "${CMAKE_CURRENT_BINARY_DIR}/vault-${test_id}")
+file(MAKE_DIRECTORY "${scratch}")
+execute_process(COMMAND "${TEST_PROGRAM}" WORKING_DIRECTORY "${scratch}"
+    RESULT_VARIABLE run_result)
+if(run_result STREQUAL "0")
+    execute_process(COMMAND "${TEST_PROGRAM}" reopen WORKING_DIRECTORY "${scratch}"
+        RESULT_VARIABLE run_result)
+endif()
+
+file(GLOB temporary_files "${scratch}/.pm-*.tmp")
+file(REAL_PATH "${CMAKE_CURRENT_BINARY_DIR}" build_dir)
+file(REAL_PATH "${scratch}" actual_scratch)
+if(NOT actual_scratch STREQUAL "${build_dir}/vault-${test_id}")
+    message(FATAL_ERROR "Unexpected vault test directory: ${actual_scratch}")
+endif()
+file(REMOVE_RECURSE "${scratch}")
+if(NOT run_result STREQUAL "0")
+    message(FATAL_ERROR "Vault test failed: ${run_result}")
+endif()
+if(temporary_files)
+    message(FATAL_ERROR "Storage left temporary files after a save")
+endif()

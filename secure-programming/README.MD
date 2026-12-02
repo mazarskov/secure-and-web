@@ -8,7 +8,7 @@ Planned: one master password unlocks one locally stored, versioned encrypted vau
 
 ## Project layout
 
-- [`src/`](src/README.md) contains the executable and its CLI, crypto, terminal and text modules.
+- [`src/`](src/README.md) contains the executable and the CLI, terminal, text, crypto, vault, and storage modules.
 - [`tests/`](tests) contains the CLI and terminal tests.
 - [`cmake/`](cmake) contains CMake support for finding libsodium.
 - `docs/checkpoints/` contains the requirements for [Checkpoint 1](<docs/checkpoints/Checkpoint 1.md>), [Checkpoint 2](<docs/checkpoints/Checkpoint 2.md>) and [Checkpoint 3](<docs/checkpoints/Checkpoint 3.md>).
@@ -80,11 +80,6 @@ during configuration. For a DLL build, make the matching libsodium DLL available
 beside `pm.exe` or on `PATH`. Single-configuration Windows generators place the
 executable at `.\build\pm.exe` instead.
 
-**Current status (step 3):** `pm help` prints usage and exits with code 0.
-No arguments or invalid arguments return 2. Valid vault commands currently report
-that operations are unavailable and return 1; they do not read passwords or touch
-files. The input helpers are implemented and tested separately, ready for vault
-integration. Libsodium initialization failure returns 1.
 
 CTest support is enabled by default. After building, run:
 
@@ -93,7 +88,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 On a multi-configuration generator, add `-C Debug`. The C tests cover argument
-parsing, UTF-8 and safe output. POSIX terminal integration tests additionally need
+parsing, UTF-8, safe output, and storage and encryption with synthetic records.
+Vault tests exercise failed saves, malformed data, incorrect passwords, tampering,
+and reopening an encrypted vault in a second process. POSIX terminal integration
+tests additionally need
 Python 3.8 or newer and a working pseudo-terminal; configuration warns if Python
 is unavailable. They check no-echo prompts, limits, confirmation, cancellation,
 terminal restoration and failure cleanup using synthetic credentials. The

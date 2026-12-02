@@ -15,7 +15,7 @@ typedef struct {
     bool hidden;
 } field_spec;
 
-static const field_spec fields[] = {
+static const field_spec fields[PM_FIELD_COUNT] = {
     {"Label", "Label: ", PM_LABEL_MAX, true, false},
     {"Username", "Username (optional): ", PM_USERNAME_MAX, false, false},
     {"Password", "Password (hidden): ", PM_PASSWORD_MAX, true, true},
@@ -25,7 +25,7 @@ static const field_spec fields[] = {
 
 static bool valid_field(pm_field field)
 {
-    return field >= PM_FIELD_LABEL && field <= PM_FIELD_NOTES;
+    return field >= PM_FIELD_LABEL && field < PM_FIELD_COUNT;
 }
 
 pm_status pm_cli_parse(int argc, char *const argv[], pm_request *request)

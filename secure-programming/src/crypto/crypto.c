@@ -14,3 +14,13 @@ void pm_crypto_wipe(void *buffer, size_t size)
         sodium_memzero(buffer, size);
     }
 }
+
+void *pm_crypto_alloc(size_t size)
+{
+    return sodium_malloc(size);
+}
+
+void pm_crypto_free(void *buffer)
+{
+    sodium_free(buffer);
+}

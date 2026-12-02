@@ -20,16 +20,26 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     )
 endif()
 
-# Compile the shared terminal reader with exactly one OS-specific backend.
 add_library(pm_core STATIC
     src/crypto/crypto.c
+    src/storage/storage.c
     src/terminal/terminal.c
     src/text/text.c
+    src/vault/encryption.c
+    src/vault/format.c
+    src/vault/payload.c
 )
 if(WIN32)
-    target_sources(pm_core PRIVATE src/terminal/terminal_windows.c)
+    target_sources(pm_core PRIVATE
+        src/storage/storage_windows.c
+        src/terminal/terminal_windows.c
+    )
+    target_link_libraries(pm_core PRIVATE advapi32)
 else()
-    target_sources(pm_core PRIVATE src/terminal/terminal_posix.c)
+    target_sources(pm_core PRIVATE
+        src/storage/storage_posix.c
+        src/terminal/terminal_posix.c
+    )
 endif()
 target_include_directories(pm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(pm_core PRIVATE Sodium::Sodium pm_warnings)

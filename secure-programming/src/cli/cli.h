@@ -2,6 +2,7 @@
 #define PM_CLI_H
 
 #include "status.h"
+#include "vault/record.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,14 +21,6 @@ typedef struct {
     const char *vault_path;
     const char *label;
 } pm_request;
-
-typedef enum {
-    PM_FIELD_LABEL,
-    PM_FIELD_USERNAME,
-    PM_FIELD_PASSWORD,
-    PM_FIELD_URL,
-    PM_FIELD_NOTES
-} pm_field;
 
 /* Request strings borrow argv storage; no secrets are accepted in argv. */
 pm_status pm_cli_parse(int argc, char *const argv[], pm_request *request);
