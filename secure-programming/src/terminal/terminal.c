@@ -1,0 +1,133 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+
+#include "platform.h"
+
+#include "crypto/crypto.h"
+#include "terminal_backend.h"
+#include "text/text.h"
+
+#include <stdio.h>
+
+static bool erase_last(char *buffer, size_t *used, bool echo)
+{
+    if (*used == 0U) {
+        return true;
+    }
+    size_t start = *used - 1U;
+    while (start > 0U && ((unsigned char)buffer[start] & 0xc0U) == 0x80U) {
+        --start;
+    }
+    bool ok = true;
+    for (size_t i = start; i < *used; ++i) {
+        const unsigned char byte = (unsigned char)buffer[i];
+        const size_t width = byte == '\\' ? 2U :
+            (byte >= 0x20U && byte <= 0x7eU ? 1U : 4U);
+        if (echo) {
+            for (size_t column = 0; column < width; ++column) {
+                if (fputs("\b \b", stderr) == EOF) {
+                    ok = false;
+                }
+            }
+        }
+    }
+    pm_crypto_wipe(buffer + start, *used - start);
+    *used = start;
+    return ok;
+}
+
+pm_status pm_platform_read_line(const char *prompt, bool hidden,
+                                char *buffer, size_t capacity, size_t *length)
+{
+    terminal state = {0};
+    pm_status status = PM_ERROR;
+    size_t used = 0;
+    bool overflow = false;
+    bool prompted = false;
+    unsigned char byte = 0;
+    if (length != NULL) {
+        *length = 0;
+    }
+    if (buffer == NULL || capacity == 0U || length == NULL || prompt == NULL) {
+        pm_crypto_wipe(buffer, capacity);
+        return PM_ERROR;
+    }
+    pm_crypto_wipe(buffer, capacity);
+    if (!pm_terminal_begin(&state)) {
+        goto cleanup;
+    }
+    const bool echo = !hidden && pm_terminal_output_is_terminal();
+    if (fputs(prompt, stderr) == EOF || fflush(stderr) != 0) {
+        goto cleanup;
+    }
+    prompted = true;
+    for (;;) {
+        const read_result result = pm_terminal_read_byte(&state, &byte);
+        if (result == READ_AGAIN) {
+            continue;
+        }
+        if (result == READ_ERROR || result == READ_CANCEL) {
+            status = result == READ_CANCEL ? PM_INTERRUPTED : PM_ERROR;
+            break;
+        }
+        if (byte == 3U || byte == 26U) { /* Ctrl+C / Ctrl+Z: cancel, never suspend. */
+            status = PM_INTERRUPTED;
+            break;
+        }
+        if (byte == 4U) { /* Ctrl+D: EOF; partial input is rejected. */
+            status = PM_INPUT_ERROR;
+            break;
+        }
+        if (byte == '\n' || byte == '\r') {
+            status = overflow ? PM_INPUT_ERROR : PM_OK;
+            break;
+        }
+        if (overflow) {
+            continue; /* Drain to Enter, without retaining or echoing excess input. */
+        }
+        if (byte == 8U || byte == 127U) {
+            if (!erase_last(buffer, &used, echo)) {
+                break;
+            }
+        } else if (byte == 21U) { /* Ctrl+U: clear the current line. */
+            while (used > 0U) {
+                if (!erase_last(buffer, &used, echo)) {
+                    goto cleanup;
+                }
+            }
+        } else if (used == capacity - 1U) {
+            overflow = true;
+        } else {
+            buffer[used++] = (char)byte;
+            if (echo && !pm_text_write_escaped(stderr, (const char *)&byte, 1)) {
+                break;
+            }
+        }
+        pm_crypto_wipe(&byte, sizeof byte);
+        if (echo && fflush(stderr) != 0) {
+            break;
+        }
+    }
+
+cleanup:
+    pm_crypto_wipe(&byte, sizeof byte);
+    if (prompted && (fputc('\n', stderr) == EOF || fflush(stderr) != 0)) {
+        status = PM_ERROR;
+    }
+    if (status == PM_OK && pm_terminal_cancelled()) {
+        status = PM_INTERRUPTED;
+    }
+    if (status != PM_OK) {
+        pm_crypto_wipe(buffer, capacity);
+    }
+    if (!pm_terminal_end(&state)) {
+        status = PM_ERROR;
+        pm_crypto_wipe(buffer, capacity);
+    }
+    if (status == PM_OK) {
+        buffer[used] = '\0';
+        *length = used;
+    }
+    return status;
+}

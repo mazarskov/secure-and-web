@@ -1,0 +1,12 @@
+#ifndef PM_LIMITS_H
+#define PM_LIMITS_H
+
+#define PM_LABEL_MAX 256U
+#define PM_USERNAME_MAX 256U
+#define PM_PASSWORD_MAX 1024U
+#define PM_URL_MAX 2048U
+#define PM_NOTES_MAX 4096U
+#define PM_MASTER_MAX 1024U
+#define PM_MASTER_MIN_CHARS 12U
+
+#endif

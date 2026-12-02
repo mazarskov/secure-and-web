@@ -1,6 +1,18 @@
 # Prerequisites
 *.d
 
+# Local CMake builds
+/build/
+/build-*/
+/cmake-build-*/
+CMakeUserPresets.json
+
+# Local vaults and same-directory temporary/lock files
+*.pmv
+*.pmv.*
+.pm-*.tmp
+.pm-*.lock
+
 # Object files
 *.o
 *.ko
