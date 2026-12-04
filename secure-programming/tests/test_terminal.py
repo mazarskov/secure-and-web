@@ -1,10 +1,15 @@
 """POSIX PTY integration checks. Uses synthetic input; never logs secret values."""
+from datetime import datetime
+import json
 import os
+from pathlib import Path
 import pty
 import select
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import unittest
@@ -14,12 +19,13 @@ sys.argv[1:] = []
 
 
 class TerminalSession:
-    def __init__(self, mode):
+    def __init__(self, mode, *args, program=PROBE, cwd=None):
         self.master, self.slave = pty.openpty()
         self.before = termios.tcgetattr(self.slave)
         self.process = subprocess.Popen(
-            [PROBE, mode], stdin=self.slave, stdout=self.slave, stderr=self.slave,
-            start_new_session=True,
+            [program, mode, *args], stdin=self.slave,
+            stdout=self.slave if program == PROBE else subprocess.PIPE, stderr=self.slave,
+            start_new_session=True, cwd=cwd,
         )
         self.output = bytearray()
 
@@ -42,33 +48,41 @@ class TerminalSession:
 
     def finish(self, expected_status, secret=None, expected_length=None):
         self.read_until(b"valid=")
-        code = self.process.wait(timeout=5)
-        while select.select([self.master], [], [], 0)[0]:
-            self.output.extend(os.read(self.master, 8192))
-        if code != expected_status:
-            raise AssertionError("Unexpected terminal exit status")
+        self.finish_command(expected_status, () if secret is None else (secret,))
         if f"status={expected_status} valid=1".encode() not in self.output:
             raise AssertionError("Input result or failure cleanup was invalid")
-        if termios.tcgetattr(self.slave) != self.before:
-            raise AssertionError("Terminal attributes were not restored")
-        if secret is not None and secret in self.output:
-            raise AssertionError("Synthetic secret appeared in terminal output")
         if expected_length is not None:
             marker = f"length={expected_length}\r\n".encode()
             if marker not in self.output:
                 raise AssertionError("Input was truncated or edited incorrectly")
 
+    def finish_command(self, expected_status, secrets):
+        stdout, _ = self.process.communicate(timeout=5)
+        stdout = stdout or b""
+        while select.select([self.master], [], [], 0)[0]:
+            self.output.extend(os.read(self.master, 8192))
+        if self.process.returncode != expected_status:
+            raise AssertionError("Unexpected terminal exit status")
+        if termios.tcgetattr(self.slave) != self.before:
+            raise AssertionError("Terminal attributes were not restored")
+        for secret in secrets:
+            if secret in self.output or secret in stdout:
+                raise AssertionError("Synthetic secret appeared in command output")
+        return stdout
+
     def close(self):
         if self.process.poll() is None:
             self.process.kill()
             self.process.wait(timeout=5)
+        if self.process.stdout is not None:
+            self.process.stdout.close()
         os.close(self.master)
         os.close(self.slave)
 
 
 class TerminalTests(unittest.TestCase):
-    def session(self, mode):
-        session = TerminalSession(mode)
+    def session(self, mode, *args, program=PROBE, cwd=None):
+        session = TerminalSession(mode, *args, program=program, cwd=cwd)
         self.addCleanup(session.close)
         return session
 
@@ -79,6 +93,15 @@ class TerminalTests(unittest.TestCase):
         session.send(value)
         session.finish(status, secret, expected_length)
         return session
+
+    def command(self, directory, args, responses, status=0, secrets=()):
+        session = self.session(*args, program=PM, cwd=directory)
+        for marker, response in responses:
+            session.read_until(marker)
+            self.assertFalse(termios.tcgetattr(session.slave)[3] & termios.ECHO)
+            session.send(response)
+        stdout = session.finish_command(status, secrets)
+        return stdout, session.output
 
     def test_help_and_invalid_arguments_do_not_prompt(self):
         result = subprocess.run([PM, "help"], input=b"", capture_output=True, timeout=5)
@@ -95,10 +118,15 @@ class TerminalTests(unittest.TestCase):
         self.assertTrue(secret not in result.stdout + result.stderr,
                         "Invalid argument was echoed")
 
-    def test_vault_command_remains_unavailable(self):
-        result = subprocess.run([PM, "init"], input=b"", capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn(b"not implemented", result.stderr)
+    def test_vault_command_rejects_redirected_passwords(self):
+        with tempfile.TemporaryDirectory() as directory:
+            secret = b"synthetic password from a pipe\n"
+            result = subprocess.run([PM, "init"], input=secret * 2, cwd=directory,
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, b"")
+            self.assertTrue(secret.rstrip() not in result.stderr)
+            self.assertFalse((Path(directory) / "vault.pmv").exists())
 
     def test_redirected_secret_input_is_rejected(self):
         result = subprocess.run([PROBE, "master"], input=b"pipe-secret\n",
@@ -106,6 +134,222 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(b"valid=1", result.stdout)
         self.assertTrue(b"pipe-secret" not in result.stdout + result.stderr)
+
+    def test_cli_vault_workflow(self):
+        master = b"synthetic master for CLI workflow"
+        credential = b"synthetic entry password"
+        second = b"another synthetic entry password"
+        unlock = (b"Master password (hidden): ", master + b"\n")
+        with tempfile.TemporaryDirectory() as directory:
+            stdout, _ = self.command(directory, ["init"], [
+                (b"New master password (hidden): ", master + b"\n"),
+                (b"Confirm master password (hidden): ", master + b"\n"),
+            ], secrets=(master,))
+            self.assertEqual(stdout, b"Vault created.\n")
+            path = Path(directory) / "vault.pmv"
+            original = path.read_bytes()
+            self.assertEqual(len(original), 97)
+            stdout, _ = self.command(directory, ["list"], [unlock], secrets=(master,))
+            self.assertEqual(stdout, b"Vault has no entries.\n")
+
+            stdout, stderr = self.command(directory, ["add"], [
+                unlock, (b"Label: ", b"Account \xc3\xb5\n"),
+                (b"Username (optional): ", b"user\x1b[31m\n"),
+                (b"Password (hidden): ", credential + b"\n"),
+                (b"URL (optional): ", b"https://example.test\n"),
+                (b"Notes (optional, hidden): ", b"note \xe2\x80\xae\n"),
+            ], secrets=(master, credential, b"note "))
+            self.assertEqual(stdout, b"Entry added.\n")
+            self.assertNotIn(b"\x1b", stderr)
+
+            stdout, _ = self.command(directory, ["add", "--vault", str(path)], [
+                unlock, (b"Label: ", b"-secondary\n"),
+                (b"Username (optional): ", b"\n"),
+                (b"Password (hidden): ", second + b"\n"),
+                (b"URL (optional): ", b"\n"),
+                (b"Notes (optional, hidden): ", b"\n"),
+            ], secrets=(master, second))
+            self.assertEqual(stdout, b"Entry added.\n")
+            current = path.read_bytes()
+            self.assertTrue(current != original, "Saving did not change the vault")
+            self.assertTrue(all(value not in current for value in (master, credential, second)))
+
+            stdout, _ = self.command(directory, ["list"], [unlock], secrets=(master, credential))
+            self.assertEqual(stdout, b"Account \\xC3\\xB5\n-secondary\n")
+            stdout, _ = self.command(directory, ["get", "Account \u00f5", "--vault", str(path)],
+                                     [unlock], secrets=(master, credential, second))
+            self.assertEqual(stdout, b"Label: Account \\xC3\\xB5\nUsername: user\\x1B[31m\n"
+                             b"Password: [hidden]\nURL: https://example.test\n"
+                             b"Notes: note \\xE2\\x80\\xAE\n")
+            stdout, _ = self.command(directory, ["get", "--", "-secondary"], [unlock],
+                                     secrets=(master, credential, second))
+            self.assertEqual(stdout, b"Label: -secondary\nUsername: \nPassword: [hidden]\n"
+                             b"URL: \nNotes: \n")
+
+    def test_cli_vault_rejections_preserve_file(self):
+        master = b"synthetic master for rejection tests"
+        wrong = b"wrong synthetic master"
+        credential = b"synthetic password for rejection tests"
+        unlock = (b"Master password (hidden): ", master + b"\n")
+        init_prompts = [(b"New master password (hidden): ", master + b"\n"),
+                        (b"Confirm master password (hidden): ", master + b"\n")]
+        rejection = b"Unable to unlock vault: incorrect master password or invalid vault."
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "custom vault.pmv"
+            option = ["--vault", str(path)]
+            self.command(directory, ["init", *option], init_prompts, secrets=(master,))
+            self.command(directory, ["add", *option], [
+                unlock, (b"Label: ", b"Existing\n"),
+                (b"Username (optional): ", b"\n"),
+                (b"Password (hidden): ", credential + b"\n"),
+                (b"URL (optional): ", b"\n"),
+                (b"Notes (optional, hidden): ", b"\n"),
+            ], secrets=(master, credential))
+            original = path.read_bytes()
+
+            stdout, stderr = self.command(directory, ["add", *option],
+                                          [(unlock[0], wrong + b"\n")],
+                                          status=3, secrets=(wrong, credential))
+            self.assertEqual(stdout, b"")
+            self.assertIn(rejection, stderr)
+            self.assertNotIn(b"Label: ", stderr)
+
+            stdout, stderr = self.command(directory, ["list", *option],
+                                          [(unlock[0], b"partial-secret\x03")],
+                                          status=130, secrets=(b"partial-secret",))
+            self.assertEqual(stdout, b"")
+            self.assertIn(b"Operation canceled.", stderr)
+
+            stdout, stderr = self.command(directory, ["add", *option],
+                                          [unlock, (b"Label: ", b"Existing\n")],
+                                          status=4, secrets=(master, credential))
+            self.assertEqual(stdout, b"")
+            self.assertIn(b"An entry with that label already exists.", stderr)
+            self.assertNotIn(b"Password (hidden): ", stderr)
+
+            stdout, stderr = self.command(directory, ["add", *option], [
+                unlock, (b"Label: ", b"Canceled entry\n"),
+                (b"Username (optional): ", b"\n"),
+                (b"Password (hidden): ", credential + b"\n"),
+                (b"URL (optional): ", b"\n"),
+                (b"Notes (optional, hidden): ", b"partial note\x03"),
+            ], status=130, secrets=(master, credential, b"partial note"))
+            self.assertEqual(stdout, b"")
+            self.assertIn(b"Operation canceled.", stderr)
+
+            stdout, stderr = self.command(directory, ["get", "existing", *option], [unlock],
+                                          status=4, secrets=(master, credential))
+            self.assertEqual(stdout, b"")
+            self.assertIn(b"Entry not found.", stderr)
+            stdout, _ = self.command(directory, ["init", *option], init_prompts,
+                                     status=1, secrets=(master,))
+            self.assertEqual(stdout, b"")
+            self.assertTrue(path.read_bytes() == original, "A rejected command changed the vault")
+
+            tampered = bytearray(original)
+            tampered[-1] ^= 0x80
+            path.write_bytes(tampered)
+            stdout, stderr = self.command(directory, ["list", *option], [unlock], status=3,
+                                          secrets=(master, credential))
+            self.assertEqual(stdout, b"")
+            self.assertIn(rejection, stderr)
+            self.assertTrue(path.read_bytes() == tampered, "Unlock changed a tampered vault")
+
+            path.write_bytes(original[:4])
+            failed = subprocess.run([PM, "list", *option], input=b"", capture_output=True, timeout=5)
+            self.assertEqual(failed.returncode, 3)
+            self.assertEqual(failed.stdout, b"")
+            self.assertEqual(failed.stderr.rstrip(), rejection)
+
+    def test_update_and_delete(self):
+        master = b"synthetic master for record changes"
+        password = b"synthetic password for record changes"
+        replacement = b"synthetic replacement entry password"
+        unlock = (b"Master password (hidden): ", master + b"\n")
+        username_prompt = b"Username (optional): "
+        password_prompt = b"Password (hidden): "
+        url_prompt = b"URL (optional): "
+        notes_prompt = b"Notes (optional, hidden): "
+        secrets = (master, password, replacement)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "vault.pmv"
+            self.command(directory, ["init"], [
+                (b"New master password (hidden): ", master + b"\n"),
+                (b"Confirm master password (hidden): ", master + b"\n"),
+            ], secrets=secrets)
+            for label in (b"Target", b"-survivor"):
+                self.command(directory, ["add"], [
+                    unlock, (b"Label: ", label + b"\n"),
+                    (username_prompt, b"old username\n"), (password_prompt, password + b"\n"),
+                    (url_prompt, b"https://example.test\n"), (notes_prompt, b"\n"),
+                ], secrets=secrets)
+            original = path.read_bytes()
+
+            for action in ("update", "delete"):
+                with self.subTest(action=action):
+                    stdout, stderr = self.command(directory, [action, "Target"],
+                        [(unlock[0], b"wrong password\n")], status=3, secrets=secrets)
+                    self.assertEqual(stdout, b"")
+                    self.assertIn(b"incorrect master password or invalid vault.", stderr)
+                    stdout, stderr = self.command(directory, [action, "target"], [unlock],
+                                                  status=4, secrets=secrets)
+                    self.assertEqual(stdout, b"")
+                    self.assertIn(b"Entry not found.", stderr)
+                    self.assertNotIn(username_prompt, stderr)
+                    self.assertTrue(path.read_bytes() == original, "Rejected edit changed the vault")
+
+            stdout, stderr = self.command(directory, ["update", "Target"], [
+                unlock, (username_prompt, b"abandoned\n"),
+                (password_prompt, replacement + b"\n"), (url_prompt, b"\x03"),
+            ], status=130, secrets=secrets)
+            self.assertEqual(stdout, b"")
+            self.assertIn(b"Operation canceled.", stderr)
+            self.assertTrue(path.read_bytes() == original, "Canceled edit changed the vault")
+
+            stdout, _ = self.command(directory, ["update", "--vault", str(path), "Target"], [
+                unlock, (username_prompt, b"new username\n"),
+                (password_prompt, b"\n"), (url_prompt, b"\n"), (notes_prompt, b"new notes\n"),
+            ], secrets=secrets)
+            self.assertEqual(stdout, b"Entry updated.\n")
+            stdout, _ = self.command(directory, ["get", "Target"], [unlock], secrets=secrets)
+            self.assertEqual(stdout, b"Label: Target\nUsername: new username\n"
+                             b"Password: [hidden]\nURL: \nNotes: new notes\n")
+            stdout, _ = self.command(directory, ["list"], [unlock], secrets=secrets)
+            self.assertEqual(stdout, b"Target\n-survivor\n")
+
+            stdout, _ = self.command(directory, ["delete", "Target"], [unlock], secrets=secrets)
+            self.assertEqual(stdout, b"Entry deleted.\n")
+            stdout, _ = self.command(directory, ["list"], [unlock], secrets=secrets)
+            self.assertEqual(stdout, b"-survivor\n")
+            self.command(directory, ["get", "Target"], [unlock], status=4, secrets=secrets)
+            self.command(directory, ["delete", "--", "-survivor"], [unlock], secrets=secrets)
+            stdout, _ = self.command(directory, ["list"], [unlock], secrets=secrets)
+            self.assertEqual(stdout, b"Vault has no entries.\n")
+
+            log = path.with_name(".pm-vault.pmv.audit.jsonl")
+            self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+            raw_log = log.read_bytes()
+            for value in secrets + (b"Target", b"target", b"-survivor", b"old username",
+                                    b"new username", b"https://example.test", b"new notes",
+                                    b"abandoned", b"wrong password", os.fsencode(path)):
+                self.assertNotIn(value, raw_log)
+            events = []
+            for line in raw_log.splitlines():
+                event = json.loads(line)
+                self.assertEqual(set(event), {"timestamp", "event", "outcome", "status"})
+                datetime.strptime(event["timestamp"], "%Y-%m-%dT%H:%M:%SZ")
+                events.append((event["event"], event["outcome"], event["status"]))
+            self.assertCountEqual(events, [
+                ("vault_create", "success", 0),
+                *[("vault_unlock", "success", 0)] * 13,
+                *[("vault_unlock", "failure", 3)] * 2,
+                *[("record_add", "success", 0)] * 2,
+                ("record_update", "failure", 4),
+                ("record_update", "canceled", 130),
+                ("record_update", "success", 0),
+                ("record_delete", "failure", 4),
+                *[("record_delete", "success", 0)] * 2,
+            ])
 
     def test_secret_prompts_never_echo(self):
         for mode in ("master", "password", "notes"):

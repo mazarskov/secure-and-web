@@ -29,6 +29,7 @@ typedef struct {
     unsigned char *payload;
 } pm_vault_records;
 
+const pm_record *pm_record_find(const pm_record *records, size_t count, pm_record_field label);
 void pm_vault_records_free(pm_vault_records *records);
 
 #endif

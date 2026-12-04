@@ -21,6 +21,7 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_library(pm_core STATIC
+    src/audit/audit.c
     src/crypto/crypto.c
     src/storage/storage.c
     src/terminal/terminal.c
@@ -28,6 +29,7 @@ add_library(pm_core STATIC
     src/vault/encryption.c
     src/vault/format.c
     src/vault/payload.c
+    src/vault/vault.c
 )
 if(WIN32)
     target_sources(pm_core PRIVATE

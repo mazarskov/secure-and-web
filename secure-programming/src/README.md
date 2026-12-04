@@ -1,16 +1,16 @@
 # Module boundaries
 
-The executable initializes libsodium and supports command parsing and `pm help`
-(exit 0). Invalid arguments return 2. Recognized vault commands report that
-operations are unavailable and return 1. Initialization failure also returns 1.
-Tests exercise the terminal prompts separately and verify encrypted vaults
-through the storage API.
+The executable initializes libsodium and dispatches `init`, `add`, `list`,
+`get`, `update`, `delete`, and `help`. Invalid arguments return 2. Initialization
+failure returns 1.
+Tests exercise the vault lifecycle through both a synthetic password reader and
+the commands' hidden terminal prompts.
 
 | Module | Responsibility | Status |
 | --- | --- | --- |
 | `main.c` | Initialize dependencies, dispatch CLI requests and return exit status; convert Windows arguments to UTF-8 | Implemented |
-| `crypto/crypto.c/.h` | Library initialization, guarded allocations, and wiping helpers | Implemented |
-| `cli/cli.c/.h` | Argument parsing, bounded prompts and escaped/masked output | Implemented; vault dispatch remains future work |
+| `crypto/crypto.c/.h` | Library initialization, guarded allocations, wiping, and secret comparison | Implemented |
+| `cli/cli.c/.h` | Argument parsing, vault command dispatch, bounded prompts and escaped/masked output | Implemented |
 | `terminal/platform.h`, `terminal/terminal.c` | Public terminal-input API and shared bounded input, editing, safe echo and cleanup | Implemented |
 | `terminal/terminal_windows.c` | Windows console settings, input events, cancellation and UTF-8 conversion | Implemented |
 | `terminal/terminal_posix.c` | Linux/macOS terminal settings, signal handling and input polling | Implemented |
@@ -20,10 +20,11 @@ through the storage API.
 | `vault/format.c/.h` | Version 1 header encoding, bounded decoding and format constants | Implemented |
 | `vault/payload.c/.h`, `vault/record.h` | Record representation, payload codec, and exact label validation | Implemented |
 | `vault/encryption.c/.h` | Argon2id key derivation and XChaCha20-Poly1305 encryption and decryption | Implemented and tested with the storage layer |
-| `storage/` | Bounded reads, exclusive creation, atomic replacement and writer locking | Implemented and tested separately from the CLI |
-| Vault management | Own decrypted records and keys, orchestrate authentication and record operations | Planned |
+| `storage/` | Owner checks, bounded reads, exclusive creation, atomic replacement, writer locking, and audit appends | Implemented |
+| `audit/audit.c/.h` | Format fixed JSON Lines events for vault creation, unlock, and record changes | Implemented |
+| `vault/vault.c/.h` | Own authenticated handles and coordinate initialization, unlock, record changes, and cleanup | Implemented |
 
-`pm_core` contains crypto, text, terminal, vault, and storage code. `pm_cli` links
+`pm_core` contains crypto, text, terminal, vault, storage, and audit code. `pm_cli` links
 to it and is shared by the executable and CLI tests.
 
 CMake selects the matching Windows or POSIX backends in `terminal/` and
@@ -50,6 +51,19 @@ covered by these temporary handlers. No secret input falls back to a pipe/file.
 Prompt callers own successful buffers and must wipe them after use. All rejected
 input is wiped; master-password confirmation is wiped even on success. The
 password-output function takes no secret argument and prints only `[hidden]`.
+
+The vault reads the master password into guarded memory and releases it as soon
+as key derivation returns. The new-password prompt uses a second guarded buffer
+for confirmation and compares equal-length inputs in constant time. Unlock
+returns a handle only after authentication and parsing succeed. Read handles
+release the key immediately. Write handles retain the key and writer lock until
+close, which releases the lock and wipes the key and decrypted records.
+
+`add` collects fields in one guarded buffer after acquiring an authenticated
+write handle. A duplicate label stops collection before the password prompt.
+The vault publishes the new file while the lock is held. The same write
+operation handles additions, updates, and deletions and closes the handle on
+success or failure. `list` and `get` use a read handle and escape displayed text.
 
 Storage receives ciphertext and public metadata. The vault encryption API
 authenticates the header and ciphertext before calling the payload parser.

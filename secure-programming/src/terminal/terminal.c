@@ -20,11 +20,11 @@ static bool erase_last(char *buffer, size_t *used, bool echo)
         --start;
     }
     bool ok = true;
-    for (size_t i = start; i < *used; ++i) {
-        const unsigned char byte = (unsigned char)buffer[i];
-        const size_t width = byte == '\\' ? 2U :
-            (byte >= 0x20U && byte <= 0x7eU ? 1U : 4U);
-        if (echo) {
+    if (echo) {
+        for (size_t i = start; i < *used; ++i) {
+            const unsigned char byte = (unsigned char)buffer[i];
+            const size_t width = byte == '\\' ? 2U :
+                (byte >= 0x20U && byte <= 0x7eU ? 1U : 4U);
             for (size_t column = 0; column < width; ++column) {
                 if (fputs("\b \b", stderr) == EOF) {
                     ok = false;

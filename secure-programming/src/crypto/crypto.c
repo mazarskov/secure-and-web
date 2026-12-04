@@ -15,6 +15,11 @@ void pm_crypto_wipe(void *buffer, size_t size)
     }
 }
 
+bool pm_crypto_equal(const void *left, const void *right, size_t size)
+{
+    return sodium_memcmp(left, right, size) == 0;
+}
+
 void *pm_crypto_alloc(size_t size)
 {
     return sodium_malloc(size);

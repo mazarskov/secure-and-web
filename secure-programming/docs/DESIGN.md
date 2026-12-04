@@ -10,7 +10,11 @@ Sections 1–5 retain the checkpoint 1 design, with corrections for checkpoint 2
 
 The project is a single-user, offline command-line password manager that stores one encrypted vault on a local device. Planned operations are `init`, `add`, `list`, `get`, `update`, `delete`, `lock`, `unlock` and `change-master`. Credentials are stored as a label, account name, password, and optional URL/notes.
 
-Checkpoint 2 will implement `init`, `add`, `list`, `get` and `help`. Each vault command will authenticate as needed, perform one operation, then wipe sensitive state and exit. Persistent sessions, explicit `lock`/`unlock`, `update`, `delete` and `change-master` remain future work. The interface will display passwords as `[hidden]`, including in `get`.
+Checkpoint 2 implements `init`, `add`, `list`, `get` and `help`. The project
+also implements `update` and `delete` with the same authenticated write lock.
+Each vault command performs one operation and wipes sensitive state before exit.
+The interface displays entry passwords as `[hidden]`. Persistent sessions,
+explicit `lock`/`unlock`, and `change-master` remain future work.
 
 The security objectives are confidentiality and integrity of vault contents at rest:
 
@@ -72,6 +76,10 @@ On **save**:
 
 The CLI displays labels and requested non-password fields with safe escaping. It never prints master or credential passwords, provides no reveal option, and does not log secret-bearing input or buffers.
 
+The audit module emits one JSON object per event to `.pm-<vault filename>.audit.jsonl` next to the vault. Each object contains only `timestamp` (UTC), `event` (`vault_create`, `vault_unlock`, `record_add`, `record_update`, or `record_delete`), `outcome` (`success`, `failure`, or `canceled`), and the numeric `status` (using the CLI status codes). A failed unlock uses the same status for a wrong passphrase and invalid vault data. Record changes are logged only after successful unlock.
+
+Storage checks ownership of both the vault and the audit file and skips linked audit files. It appends each event in a single bounded write. Audit appends are best effort and independent of vault saves. The log is readable by its owner and can be altered or removed by accounts with sufficient filesystem permissions.
+
 The architecture diagram shows logical calls rather than directly coupling all modules: vault management orchestrates storage and crypto; storage must never receive a key or plaintext credential; crypto must not perform file I/O. The file system, vault bytes, terminal input, and command arguments are untrusted boundaries. The process memory and cryptographic library are trusted **only while the host OS and process remain uncompromised**.
 
 ## 3. Threat model
@@ -91,7 +99,7 @@ The architecture diagram shows logical calls rather than directly coupling all m
 | Vault in memory / parser | Crafted vault causes integer overflow, out-of-bounds read/write, unbounded allocation, or malformed-record processing | Enforce total-size, record-count, field-length and checked-arithmetic limits; parse only **after** authentication. |
 | Interface / input | Oversized or malformed labels, terminal-control injection, command injection, format-string bugs | Bounded input and explicit length checks; escape control characters in displayed fields; use fixed format strings; avoid invoking a shell with user data. |
 | Interface / output | Secret leaks via stdout, scrollback, redirected output or clipboard | Never print master or credential passwords; `get` uses the fixed mask `[hidden]`. No reveal, clipboard or plaintext export operation is provided. Both password prompts disable echo. Other displayed fields may be sensitive and are shown only after authentication. |
-| Interface / error handling | Distinguishable password vs. tampered-file messages reveal internal state; diagnostic logs leak values | Generic unlock/authentication failure message, no secret-bearing logs, and consistent cleanup across errors. |
+| Interface / error handling | Distinguishable password vs. tampered-file messages reveal internal state; diagnostic logs leak values | Generic unlock/authentication failure status, structured audit events with fixed fields and no credential data, and consistent cleanup across errors. |
 | Dependencies / distribution | Modified or outdated crypto library; unsafe build flags | Pin/document a supported libsodium version and download from trusted distribution channels; enable compiler warnings, CI tests and platform-specific hardening. |
 
 ## 4. Vault format
@@ -119,6 +127,16 @@ After successful AEAD verification, plaintext is decoded using the exact record 
 ### Storage behavior on local filesystems
 
 The storage layer validates the header and file length before allocating a ciphertext buffer. Writers hold a lock next to the vault from the start of the read–modify–save operation. The empty lock file stays on disk so each writer opens the same lock. Both backends flush a same-directory temporary file before publishing it. Creation refuses to replace an existing file.
+
+**Vault ownership.** Before password entry, storage checks the owner on the
+opened file against the caller's effective UID on POSIX or user SID on
+Windows. A writer checks the target before acquiring the lock, checks the lock
+file's owner, and checks the target again immediately before replacement.
+Ownership failures use the generic operational error and expose no records.
+Windows assigns the current user's SID explicitly when creating the vault and
+lock files. Each account manages its own vault on an ownership-capable local
+filesystem. An administrator who can change file ownership remains outside
+the local threat boundary.
 
 POSIX creates files with owner-only permissions, uses a hard link to publish a new vault, and renames the temporary file over an existing vault when saving. It attempts to flush the directory after publication. This requires a local filesystem with hard-link and rename support.
 
@@ -243,4 +261,5 @@ Send command results to stdout and prompts/errors to stderr. On rejection, do no
 
 The implementation must demonstrate creating a vault, adding multiple entries, reopening it in a new process, authenticating before every read, and displaying masked entry details. It must reject wrong passwords, tampering and malformed files without releasing plaintext or changing the original file. Tests must also cover save failures, input limits and cleanup paths.
 
-Later steps will align the README command list and clean-machine build instructions with this contract, and add a checkpoint 2 progress note with actual test results and tested platforms. Until then, the README's older planned command list is a checkpoint 1 roadmap, not evidence of implemented features. The checkpoint 2 command and output rules in this document take precedence for implementation.
+The [Checkpoint 2 progress note](../README.MD#checkpoint-2-progress-note)
+records test results and the verified platforms.

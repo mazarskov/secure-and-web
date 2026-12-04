@@ -83,7 +83,9 @@ read_result pm_terminal_read_byte(terminal *state, unsigned char *byte)
     WCHAR character;
     if (state->repeats > 0) {
         character = state->repeated_character;
-        --state->repeats;
+        if (--state->repeats == 0) {
+            pm_crypto_wipe(&state->repeated_character, sizeof state->repeated_character);
+        }
     } else {
         const DWORD wait = WaitForSingleObject(state->input, 100);
         if (wait == WAIT_TIMEOUT) {
@@ -105,24 +107,27 @@ read_result pm_terminal_read_byte(terminal *state, unsigned char *byte)
             return READ_AGAIN;
         }
         character = record.Event.KeyEvent.uChar.UnicodeChar;
-        state->repeated_character = character;
         state->repeats = record.Event.KeyEvent.wRepeatCount > 0 ?
             (WORD)(record.Event.KeyEvent.wRepeatCount - 1) : 0;
+        if (state->repeats > 0) {
+            state->repeated_character = character;
+        }
         pm_crypto_wipe(&record, sizeof record);
     }
     if (character >= 0xd800 && character <= 0xdbff) {
-        if (state->high_surrogate != 0) {
-            return READ_ERROR;
+        const bool duplicate = state->high_surrogate != 0;
+        if (!duplicate) {
+            state->high_surrogate = character;
         }
-        state->high_surrogate = character;
-        return READ_AGAIN;
+        pm_crypto_wipe(&character, sizeof character);
+        return duplicate ? READ_ERROR : READ_AGAIN;
     }
     WCHAR units[2] = {character, 0};
     int unit_count = 1;
     if (state->high_surrogate != 0) {
         units[0] = state->high_surrogate;
         units[1] = character;
-        state->high_surrogate = 0;
+        pm_crypto_wipe(&state->high_surrogate, sizeof state->high_surrogate);
         unit_count = 2;
     }
     const int converted = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,

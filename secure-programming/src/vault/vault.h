@@ -1,0 +1,47 @@
+#ifndef PM_VAULT_H
+#define PM_VAULT_H
+
+#include "record.h"
+#include "status.h"
+
+#include <stdbool.h>
+
+typedef struct pm_vault pm_vault;
+
+typedef enum {
+    PM_VAULT_READ,
+    PM_VAULT_WRITE
+} pm_vault_access;
+
+typedef enum {
+    PM_VAULT_ADD,
+    PM_VAULT_UPDATE,
+    PM_VAULT_DELETE
+} pm_vault_change;
+
+/* Collect input without echo. On success, report its length excluding the NUL.
+ * When creating, confirm the new password before returning success. */
+typedef pm_status (*pm_vault_password_reader)(bool creating, char *buffer,
+                                              size_t capacity, size_t *length);
+
+/* Initialize libsodium before using this API. Each operation prompts once
+ * through the supplied reader. Initialization writes an encrypted empty vault. */
+pm_status pm_vault_initialize(const char *path, pm_vault_password_reader read_password);
+
+/* Pass an empty output. Only successful authentication and parsing publish an
+ * unlocked handle. A write handle holds the writer lock until it is closed. */
+pm_status pm_vault_unlock(const char *path, pm_vault_access access,
+                           pm_vault_password_reader read_password, pm_vault **vault);
+
+/* Borrow authenticated record views until the handle is closed. */
+const pm_record *pm_vault_entries(const pm_vault *vault, size_t *count);
+
+/* Apply one change under an authenticated write lock and close the handle.
+ * The target identifies an existing entry for update and delete. Replacement
+ * fields are borrowed for add and update. *vault is cleared on either outcome. */
+pm_status pm_vault_change_and_close(pm_vault **vault, pm_vault_change change,
+                                     pm_record_field target, const pm_record *replacement);
+
+void pm_vault_close(pm_vault *vault);
+
+#endif

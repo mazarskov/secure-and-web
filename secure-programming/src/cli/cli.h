@@ -13,7 +13,9 @@ typedef enum {
     PM_COMMAND_INIT,
     PM_COMMAND_ADD,
     PM_COMMAND_LIST,
-    PM_COMMAND_GET
+    PM_COMMAND_GET,
+    PM_COMMAND_UPDATE,
+    PM_COMMAND_DELETE
 } pm_command;
 
 typedef struct {

@@ -1,9 +1,11 @@
 #include "cli.h"
 
+#include "audit/audit.h"
 #include "crypto/crypto.h"
 #include "pm_limits.h"
 #include "terminal/platform.h"
 #include "text/text.h"
+#include "vault/vault.h"
 
 #include <string.h>
 
@@ -22,6 +24,9 @@ static const field_spec fields[PM_FIELD_COUNT] = {
     {"URL", "URL (optional): ", PM_URL_MAX, false, false},
     {"Notes", "Notes (optional, hidden): ", PM_NOTES_MAX, false, true}
 };
+
+static pm_status read_validated(const char *prompt, bool hidden, size_t minimum_characters,
+                                size_t maximum, char *buffer, size_t capacity, size_t *length);
 
 static bool valid_field(pm_field field)
 {
@@ -51,9 +56,16 @@ pm_status pm_cli_parse(int argc, char *const argv[], pm_request *request)
         parsed.command = PM_COMMAND_LIST;
     } else if (strcmp(argv[1], "get") == 0) {
         parsed.command = PM_COMMAND_GET;
+    } else if (strcmp(argv[1], "update") == 0) {
+        parsed.command = PM_COMMAND_UPDATE;
+    } else if (strcmp(argv[1], "delete") == 0) {
+        parsed.command = PM_COMMAND_DELETE;
     } else {
         return PM_INPUT_ERROR;
     }
+    const bool needs_label = parsed.command == PM_COMMAND_GET ||
+                             parsed.command == PM_COMMAND_UPDATE ||
+                             parsed.command == PM_COMMAND_DELETE;
     for (int i = 2; i < argc; ++i) {
         const char *arg = argv[i];
         if (options && strcmp(arg, "--") == 0) {
@@ -66,7 +78,7 @@ pm_status pm_cli_parse(int argc, char *const argv[], pm_request *request)
             has_path = true;
         } else if (options && arg[0] == '-') {
             return PM_INPUT_ERROR;
-        } else if (parsed.command == PM_COMMAND_GET && parsed.label == NULL) {
+        } else if (needs_label && parsed.label == NULL) {
             const size_t length = strlen(arg);
             if (length == 0U || length > PM_LABEL_MAX ||
                 !pm_text_validate(arg, length, NULL)) {
@@ -77,7 +89,7 @@ pm_status pm_cli_parse(int argc, char *const argv[], pm_request *request)
             return PM_INPUT_ERROR;
         }
     }
-    if (parsed.command == PM_COMMAND_GET && parsed.label == NULL) {
+    if (needs_label && parsed.label == NULL) {
         return PM_INPUT_ERROR;
     }
     *request = parsed;
@@ -92,15 +104,191 @@ bool pm_cli_usage(FILE *output)
         "  pm add [--vault PATH]\n"
         "  pm list [--vault PATH]\n"
         "  pm get LABEL [--vault PATH]\n"
+        "  pm update LABEL [--vault PATH]\n"
+        "  pm delete LABEL [--vault PATH]\n"
         "  pm help\n\n"
         "Default vault: vault.pmv in the current directory.\n"
         "Use -- before a label starting with - (put --vault before --).\n"
         "Each existing-vault command will authenticate independently.\n"
         "Passwords are entered through hidden terminal prompts, never arguments.\n"
         "Passwords are always displayed as [hidden]; no reveal option exists.\n"
-        "Labels in arguments may be recorded in shell history.\n"
-        "Current status: help and input helpers are implemented; vault operations\n"
-        "are not yet available.\n", output) != EOF;
+        "Labels in arguments may be recorded in shell history.\n", output) != EOF;
+}
+
+static pm_status write_entry(pm_vault **vault, const pm_record *existing)
+{
+    const bool updating = existing != NULL;
+    if (updating && fputs("Blank username, URL, and notes clear those fields.\n"
+                         "Leave the password blank to keep it.\n", stderr) == EOF) {
+        return PM_ERROR;
+    }
+
+    const size_t first_field = updating ? PM_FIELD_USERNAME : PM_FIELD_LABEL;
+    size_t capacity = 0;
+    for (size_t field = first_field; field < PM_FIELD_COUNT; ++field) {
+        capacity += fields[field].maximum + 1U;
+    }
+    char *input = pm_crypto_alloc(capacity);
+    if (input == NULL) {
+        return PM_ERROR;
+    }
+
+    pm_record entry = {0};
+    if (updating) {
+        entry = *existing;
+    }
+    char *next = input;
+    pm_status status = PM_OK;
+    for (size_t field = first_field; field < PM_FIELD_COUNT; ++field) {
+        const size_t field_capacity = fields[field].maximum + 1U;
+        size_t length;
+        const bool keep_on_empty = updating && field == PM_FIELD_PASSWORD;
+        if (keep_on_empty) {
+            status = read_validated(fields[field].prompt, true, 0,
+                                    fields[field].maximum, next, field_capacity, &length);
+        } else {
+            status = pm_cli_read_field((pm_field)field, next, field_capacity, &length);
+        }
+        if (status != PM_OK) {
+            break;
+        }
+        if (!keep_on_empty || length > 0) {
+            entry.fields[field] = (pm_record_field){next, length};
+        }
+        next += field_capacity;
+        if (field == PM_FIELD_LABEL) {
+            size_t count;
+            const pm_record *entries = pm_vault_entries(*vault, &count);
+            if (pm_record_find(entries, count, entry.fields[PM_FIELD_LABEL]) != NULL) {
+                status = PM_ENTRY_ERROR;
+                break;
+            }
+        }
+    }
+    if (status == PM_OK) {
+        status = pm_vault_change_and_close(vault, updating ? PM_VAULT_UPDATE : PM_VAULT_ADD,
+                                           entry.fields[PM_FIELD_LABEL], &entry);
+    }
+    pm_crypto_free(input);
+    return status;
+}
+
+static pm_status list_entries(const pm_vault *vault)
+{
+    size_t count;
+    const pm_record *entries = pm_vault_entries(vault, &count);
+    if (count == 0) {
+        return fputs("Vault has no entries.\n", stdout) == EOF ? PM_ERROR : PM_OK;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const pm_record_field label = entries[i].fields[PM_FIELD_LABEL];
+        if (!pm_text_write_escaped(stdout, label.text, label.bytes) || fputc('\n', stdout) == EOF) {
+            return PM_ERROR;
+        }
+    }
+    return PM_OK;
+}
+
+static const pm_record *find_entry(const pm_vault *vault, const char *label)
+{
+    size_t count;
+    const pm_record *entries = pm_vault_entries(vault, &count);
+    return pm_record_find(entries, count, (pm_record_field){label, strlen(label)});
+}
+
+static pm_status get_entry(const pm_vault *vault, const char *label)
+{
+    const pm_record *entry = find_entry(vault, label);
+    if (entry == NULL) {
+        return PM_ENTRY_ERROR;
+    }
+    for (size_t field = 0; field < PM_FIELD_COUNT; ++field) {
+        const pm_record_field value = field == PM_FIELD_PASSWORD ? (pm_record_field){0} :
+                                                                  entry->fields[field];
+        if (!pm_cli_write_field(stdout, (pm_field)field, value.text, value.bytes)) {
+            return PM_ERROR;
+        }
+    }
+    return PM_OK;
+}
+
+static pm_status finish_write(const pm_request *request, pm_status status)
+{
+    static const struct {
+        pm_audit_event event;
+        const char *message;
+    } changes[] = {
+        [PM_COMMAND_INIT] = {PM_AUDIT_VAULT_CREATE, "Vault created.\n"},
+        [PM_COMMAND_ADD] = {PM_AUDIT_RECORD_ADD, "Entry added.\n"},
+        [PM_COMMAND_UPDATE] = {PM_AUDIT_RECORD_UPDATE, "Entry updated.\n"},
+        [PM_COMMAND_DELETE] = {PM_AUDIT_RECORD_DELETE, "Entry deleted.\n"}
+    };
+    const pm_command command = request->command;
+    pm_audit_record(request->vault_path, changes[command].event, status);
+    if (status == PM_OK && fputs(changes[command].message, stdout) == EOF) {
+        return PM_ERROR;
+    }
+    return status;
+}
+
+static pm_status run_vault_command(const pm_request *request)
+{
+    if (request->command == PM_COMMAND_INIT) {
+        return finish_write(request, pm_vault_initialize(request->vault_path, pm_cli_read_master));
+    }
+
+    pm_vault *vault = NULL;
+    const bool writing = request->command == PM_COMMAND_ADD ||
+                         request->command == PM_COMMAND_UPDATE ||
+                         request->command == PM_COMMAND_DELETE;
+    const pm_vault_access access = writing ? PM_VAULT_WRITE : PM_VAULT_READ;
+    pm_status status = pm_vault_unlock(request->vault_path, access, pm_cli_read_master, &vault);
+    pm_audit_record(request->vault_path, PM_AUDIT_VAULT_UNLOCK, status);
+    if (status != PM_OK) {
+        return status;
+    }
+    switch (request->command) {
+        case PM_COMMAND_ADD:
+            status = write_entry(&vault, NULL);
+            break;
+        case PM_COMMAND_LIST:
+            status = list_entries(vault);
+            break;
+        case PM_COMMAND_GET:
+            status = get_entry(vault, request->label);
+            break;
+        case PM_COMMAND_UPDATE: {
+            const pm_record *entry = find_entry(vault, request->label);
+            status = entry == NULL ? PM_ENTRY_ERROR : write_entry(&vault, entry);
+            break;
+        }
+        case PM_COMMAND_DELETE:
+            status = pm_vault_change_and_close(&vault, PM_VAULT_DELETE,
+                (pm_record_field){request->label, strlen(request->label)}, NULL);
+            break;
+        default:
+            status = PM_INPUT_ERROR;
+            break;
+    }
+    pm_vault_close(vault);
+    return writing ? finish_write(request, status) : status;
+}
+
+static const char *error_message(pm_status status, pm_command command)
+{
+    switch (status) {
+        case PM_INPUT_ERROR:
+            return "Invalid input or confirmation.";
+        case PM_VAULT_ERROR:
+            return "Unable to unlock vault: incorrect master password or invalid vault.";
+        case PM_ENTRY_ERROR:
+            return command == PM_COMMAND_ADD ? "An entry with that label already exists." :
+                                               "Entry not found.";
+        case PM_INTERRUPTED:
+            return "Operation canceled.";
+        default:
+            return "Unable to complete the vault operation.";
+    }
 }
 
 int pm_cli_run(int argc, char *const argv[])
@@ -113,11 +301,17 @@ int pm_cli_run(int argc, char *const argv[])
     if (request.command == PM_COMMAND_HELP) {
         return pm_cli_usage(stdout) && fflush(stdout) == 0 ? PM_OK : PM_ERROR;
     }
-    fputs("Vault operations are not implemented yet.\n", stderr);
-    return PM_ERROR;
+    pm_status status = run_vault_command(&request);
+    if (status == PM_OK && fflush(stdout) == EOF) {
+        status = PM_ERROR;
+    }
+    if (status != PM_OK) {
+        fprintf(stderr, "%s\n", error_message(status, request.command));
+    }
+    return status;
 }
 
-static pm_status read_validated(const char *prompt, bool hidden, bool required,
+static pm_status read_validated(const char *prompt, bool hidden, size_t minimum_characters,
                                 size_t maximum, char *buffer, size_t capacity,
                                 size_t *length)
 {
@@ -131,8 +325,9 @@ static pm_status read_validated(const char *prompt, bool hidden, bool required,
     pm_crypto_wipe(buffer, capacity);
     pm_status status = pm_platform_read_line(prompt, hidden, buffer,
                                              maximum + 1U, length);
-    if (status == PM_OK && ((required && *length == 0U) ||
-                           !pm_text_validate(buffer, *length, NULL))) {
+    size_t characters;
+    if (status == PM_OK && (!pm_text_validate(buffer, *length, &characters) ||
+                           characters < minimum_characters)) {
         status = PM_INPUT_ERROR;
     }
     if (status != PM_OK) {
@@ -145,32 +340,30 @@ static pm_status read_validated(const char *prompt, bool hidden, bool required,
 pm_status pm_cli_read_master(bool creating, char *buffer, size_t capacity,
                              size_t *length)
 {
-    char confirmation[PM_MASTER_MAX + 1U] = {0};
-    size_t confirmation_length = 0;
-    size_t characters = 0;
     pm_status status = read_validated(creating ? "New master password (hidden): " :
-        "Master password (hidden): ", true, true, PM_MASTER_MAX,
+        "Master password (hidden): ", true, creating ? PM_MASTER_MIN_CHARS : 1U, PM_MASTER_MAX,
         buffer, capacity, length);
-    if (status == PM_OK && creating) {
-        if (!pm_text_validate(buffer, *length, &characters) ||
-            characters < PM_MASTER_MIN_CHARS) {
-            status = PM_INPUT_ERROR;
-        } else {
-            status = read_validated("Confirm master password (hidden): ", true,
-                true, PM_MASTER_MAX, confirmation, sizeof confirmation,
-                &confirmation_length);
-            if (status == PM_OK && (confirmation_length != *length ||
-                memcmp(buffer, confirmation, *length) != 0)) {
-                status = PM_INPUT_ERROR;
-            }
-        }
+    if (status != PM_OK || !creating) {
+        return status;
     }
-    pm_crypto_wipe(confirmation, sizeof confirmation);
+
+    const size_t confirmation_capacity = PM_MASTER_MAX + 1U;
+    char *confirmation = pm_crypto_alloc(confirmation_capacity);
+    if (confirmation == NULL) {
+        status = PM_ERROR;
+    } else {
+        size_t confirmation_length;
+        status = read_validated("Confirm master password (hidden): ", true,
+            1U, PM_MASTER_MAX, confirmation, confirmation_capacity, &confirmation_length);
+        if (status == PM_OK && (confirmation_length != *length ||
+            !pm_crypto_equal(buffer, confirmation, *length))) {
+            status = PM_INPUT_ERROR;
+        }
+        pm_crypto_free(confirmation);
+    }
     if (status != PM_OK) {
         pm_crypto_wipe(buffer, capacity);
-        if (length != NULL) {
-            *length = 0;
-        }
+        *length = 0;
     }
     return status;
 }
@@ -186,7 +379,7 @@ pm_status pm_cli_read_field(pm_field field, char *buffer, size_t capacity,
         return PM_ERROR;
     }
     const field_spec *spec = &fields[field];
-    return read_validated(spec->prompt, spec->hidden, spec->required,
+    return read_validated(spec->prompt, spec->hidden, spec->required ? 1U : 0U,
                            spec->maximum, buffer, capacity, length);
 }
 

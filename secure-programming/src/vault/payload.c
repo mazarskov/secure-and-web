@@ -53,15 +53,18 @@ static bool valid_field(size_t field, pm_record_field value)
            pm_text_validate(value.text, value.bytes, NULL);
 }
 
-static bool duplicate_label(const pm_record *records, size_t count, pm_record_field label)
+const pm_record *pm_record_find(const pm_record *records, size_t count, pm_record_field label)
 {
+    if (records == NULL || label.text == NULL || label.bytes == 0) {
+        return NULL;
+    }
     for (size_t i = 0; i < count; ++i) {
         const pm_record_field prior = records[i].fields[PM_FIELD_LABEL];
         if (prior.bytes == label.bytes && memcmp(prior.text, label.text, label.bytes) == 0) {
-            return true;
+            return &records[i];
         }
     }
-    return false;
+    return NULL;
 }
 
 static pm_status payload_size(const pm_record *records, size_t count, size_t *payload_bytes)
@@ -79,7 +82,7 @@ static pm_status payload_size(const pm_record *records, size_t count, size_t *pa
             }
             bytes += FIELD_LENGTH_BYTES + value.bytes;
         }
-        if (duplicate_label(records, i, records[i].fields[PM_FIELD_LABEL])) {
+        if (pm_record_find(records, i, records[i].fields[PM_FIELD_LABEL]) != NULL) {
             return PM_ENTRY_ERROR;
         }
     }
@@ -171,7 +174,7 @@ pm_status pm_payload_decode(unsigned char *payload, size_t payload_bytes,
     }
     for (size_t i = 0; i < count; ++i) {
         if (!decode_record(&items[i], &next, &remaining) ||
-            duplicate_label(items, i, items[i].fields[PM_FIELD_LABEL])) {
+            pm_record_find(items, i, items[i].fields[PM_FIELD_LABEL]) != NULL) {
             free(items);
             return PM_VAULT_ERROR;
         }

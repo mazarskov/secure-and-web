@@ -11,7 +11,7 @@ int main(int argc, char *argv[])
     char buffer[PM_NOTES_MAX + 1U];
     size_t length = 0;
     pm_status status;
-    if (!pm_crypto_init() || argc != 2) {
+    if (argc != 2 || !pm_crypto_init()) {
         return PM_ERROR;
     }
     memset(buffer, 0x5a, sizeof buffer);

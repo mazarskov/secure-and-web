@@ -19,6 +19,20 @@ struct pm_storage_lock {
     const char *name;
 };
 
+static bool owned_regular_file(const struct stat *info)
+{
+    return S_ISREG(info->st_mode) && info->st_uid == geteuid();
+}
+
+static bool permitted_target(const pm_storage_lock *lock, bool allow_missing)
+{
+    struct stat info;
+    if (fstatat(lock->directory, lock->name, &info, AT_SYMLINK_NOFOLLOW) != 0) {
+        return allow_missing && errno == ENOENT;
+    }
+    return owned_regular_file(&info);
+}
+
 pm_status pm_storage_open_read(const char *path, const pm_storage_lock *lock,
                                 FILE **stream, uint64_t *size)
 {
@@ -29,7 +43,7 @@ pm_status pm_storage_open_read(const char *path, const pm_storage_lock *lock,
     }
 
     struct stat info;
-    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) {
+    if (fstat(fd, &info) != 0 || !owned_regular_file(&info) || info.st_size < 0) {
         close(fd);
         return PM_ERROR;
     }
@@ -80,46 +94,115 @@ static bool open_vault_directory(pm_storage_lock *lock)
     return lock->directory >= 0;
 }
 
-static bool lock_vault_name(pm_storage_lock *lock)
+static char *sidecar_name(const pm_storage_lock *lock, const char *suffix)
 {
     const size_t name_bytes = strlen(lock->name);
-    if (name_bytes > SIZE_MAX - sizeof ".pm-.lock") {
-        return false;
+    const size_t extra_bytes = sizeof ".pm-" + strlen(suffix);
+    if (name_bytes > SIZE_MAX - extra_bytes) {
+        return NULL;
     }
-    const size_t capacity = name_bytes + sizeof ".pm-.lock";
+    const size_t capacity = name_bytes + extra_bytes;
     char *sidecar = malloc(capacity);
+    if (sidecar != NULL) {
+        (void)snprintf(sidecar, capacity, ".pm-%s%s", lock->name, suffix);
+    }
+    return sidecar;
+}
+
+static bool lock_vault_name(pm_storage_lock *lock)
+{
+    char *sidecar = sidecar_name(lock, ".lock");
     if (sidecar == NULL) {
         return false;
     }
-    (void)snprintf(sidecar, capacity, ".pm-%s.lock", lock->name);
     lock->fd = openat(lock->directory, sidecar,
                       O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
                       S_IRUSR | S_IWUSR);
     free(sidecar);
 
     struct stat info;
-    return lock->fd >= 0 && fstat(lock->fd, &info) == 0 && S_ISREG(info.st_mode) &&
+    return lock->fd >= 0 && fstat(lock->fd, &info) == 0 && owned_regular_file(&info) &&
            flock(lock->fd, LOCK_EX | LOCK_NB) == 0;
 }
 
-pm_status pm_storage_lock_acquire(const char *path, pm_storage_lock **result)
+static pm_storage_lock *open_target(const char *path, bool allow_missing)
 {
-    if (path == NULL || *path == '\0' || result == NULL) {
-        return PM_ERROR;
+    if (path == NULL || *path == '\0') {
+        return NULL;
     }
 
     pm_storage_lock *lock = malloc(sizeof *lock);
     if (lock == NULL) {
-        return PM_ERROR;
+        return NULL;
     }
     *lock = (pm_storage_lock){.directory = -1, .fd = -1, .path = strdup(path)};
-    if (lock->path == NULL || !open_vault_directory(lock) || !lock_vault_name(lock)) {
+    if (lock->path == NULL || !open_vault_directory(lock) ||
+        !permitted_target(lock, allow_missing)) {
+        pm_storage_lock_release(lock);
+        return NULL;
+    }
+    return lock;
+}
+
+pm_status pm_storage_lock_acquire(const char *path, pm_storage_lock **result)
+{
+    if (result == NULL) {
+        return PM_ERROR;
+    }
+    pm_storage_lock *lock = open_target(path, true);
+    if (lock == NULL || !lock_vault_name(lock)) {
         pm_storage_lock_release(lock);
         return PM_ERROR;
     }
 
     *result = lock;
     return PM_OK;
+}
+
+static int open_audit(const pm_storage_lock *target)
+{
+    char *name = sidecar_name(target, ".audit.jsonl");
+    if (name == NULL) {
+        return -1;
+    }
+    const int fd = openat(target->directory, name,
+                          O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
+                          S_IRUSR | S_IWUSR);
+    free(name);
+    if (fd < 0) {
+        return -1;
+    }
+
+    struct stat info;
+    char prefix[sizeof PM_STORAGE_AUDIT_PREFIX - 1U];
+    if (fstat(fd, &info) == 0 && owned_regular_file(&info) && info.st_nlink == 1 &&
+        (info.st_mode & (S_IRWXG | S_IRWXO)) == 0 &&
+        (info.st_size == 0 || (pread(fd, prefix, sizeof prefix, 0) == (ssize_t)sizeof prefix &&
+                              memcmp(prefix, PM_STORAGE_AUDIT_PREFIX, sizeof prefix) == 0))) {
+        return fd;
+    }
+    close(fd);
+    return -1;
+}
+
+void pm_storage_append_audit(const char *vault_path, const char *line, size_t bytes)
+{
+    if (line == NULL || bytes == 0 || bytes > PM_STORAGE_AUDIT_MAX_BYTES) {
+        return;
+    }
+    pm_storage_lock *target = open_target(vault_path, false);
+    if (target == NULL) {
+        return;
+    }
+    const int fd = open_audit(target);
+    if (fd >= 0) {
+        ssize_t written;
+        do {
+            written = write(fd, line, bytes);
+        } while (written < 0 && errno == EINTR);
+        close(fd);
+    }
+    pm_storage_lock_release(target);
 }
 
 static bool write_all(int fd, const unsigned char *data, size_t bytes)
@@ -142,14 +225,6 @@ pm_status pm_storage_publish(pm_storage_lock *lock, pm_storage_write_mode mode,
                              const unsigned char header[PM_VAULT_HEADER_BYTES],
                              const unsigned char *ciphertext, size_t ciphertext_bytes)
 {
-    if (mode == PM_STORAGE_REPLACE) {
-        struct stat info;
-        if (fstatat(lock->directory, lock->name, &info, AT_SYMLINK_NOFOLLOW) != 0 ||
-            !S_ISREG(info.st_mode)) {
-            return PM_ERROR;
-        }
-    }
-
     char temp[PM_STORAGE_TEMP_NAME_CAPACITY];
     pm_storage_temp_name(temp);
     const int fd = openat(lock->directory, temp,
@@ -165,7 +240,7 @@ pm_status pm_storage_publish(pm_storage_lock *lock, pm_storage_write_mode mode,
     if (ready && closed) {
         if (mode == PM_STORAGE_CREATE) {
             published = linkat(lock->directory, temp, lock->directory, lock->name, 0);
-        } else {
+        } else if (permitted_target(lock, false)) {
             published = renameat(lock->directory, temp, lock->directory, lock->name);
         }
     }

@@ -4,106 +4,191 @@ A cross-platform, single-user, offline CLI password-manager project for a secure
 
 ## Scope
 
-Planned: one master password unlocks one locally stored, versioned encrypted vault; create, list, retrieve, update and delete credential entries; change master password; explicitly lock or quit. See [architecture, threat model, vault format, and crypto choices](docs/DESIGN.md).
+One master password unlocks a local encrypted vault. Each command performs one
+operation and closes the vault when it exits. See the [architecture, threat
+model, vault format, and crypto choices](docs/DESIGN.md).
 
 ## Project layout
 
-- [`src/`](src/README.md) contains the executable and the CLI, terminal, text, crypto, vault, and storage modules.
+- [`src/`](src/README.md) contains the executable and the CLI, terminal, text, crypto, vault, storage, and audit modules.
 - [`tests/`](tests) contains the CLI and terminal tests.
 - [`cmake/`](cmake) contains CMake support for finding libsodium.
 - `docs/checkpoints/` contains the requirements for [Checkpoint 1](<docs/checkpoints/Checkpoint 1.md>), [Checkpoint 2](<docs/checkpoints/Checkpoint 2.md>) and [Checkpoint 3](<docs/checkpoints/Checkpoint 3.md>).
 
-## Commands and roadmap
-
-`pm help` is implemented. Other commands below are a roadmap; checkpoint 2 covers
-`init`, `add`, `list` and masked `get`. Vault operations are not available yet.
+## Commands
 
 ```text
-pm init [--vault PATH]                    # create encrypted vault; prompt for master password
-pm add [--vault PATH]                     # prompt for account fields and secret
+pm init [--vault PATH]                    # create an encrypted vault after password confirmation
+pm add [--vault PATH]                     # unlock, then prompt for credential fields
 pm list [--vault PATH]                    # list entry labels after unlock
 pm get LABEL [--vault PATH]               # display metadata with the password masked
-pm update LABEL [--vault PATH]            # change an entry
-pm delete LABEL [--vault PATH]            # remove an entry
-pm change-master [--vault PATH]           # re-encrypt under a new master password
-pm help                                   # show usage (implemented)
-pm lock                                   # lock vault
-pm unlock                                 # unlock vault
+pm update LABEL [--vault PATH]            # change an entry's credential fields
+pm delete LABEL [--vault PATH]            # remove an entry from the current vault
+pm help                                  # show usage
 ```
 
-All commands that use a vault will prompt interactively for the master password without echo; it must **not** be supplied through command arguments. Command spellings and flags are a W.I.P.
+The default path is `vault.pmv` in the current directory. Each vault command
+prompts for the master password without echo. During `init`, enter and confirm
+a passphrase of at least 12 Unicode code points. Labels and entry passwords are
+required. Username, URL, and notes may be left blank.
+
+Use a local filesystem that supports file ownership. Each existing vault and
+its write-lock file must belong to the OS account running `pm`. The app checks
+the vault owner before asking for a master password.
+
+Run this example in PowerShell after building with MinGW. Enter `Demo` when
+`add` prompts for the label.
+
+```powershell
+.\build-mingw\pm.exe init --vault demo.pmv
+.\build-mingw\pm.exe add --vault demo.pmv
+.\build-mingw\pm.exe list --vault demo.pmv
+.\build-mingw\pm.exe get Demo --vault demo.pmv
+```
+
+Labels are case-sensitive. For a label that starts with a dash, put it after
+`--`, as in `pm get --vault demo.pmv -- -example`. A label passed as an argument
+may appear in shell history. Credential passwords appear as `[hidden]` in `get`.
+
+`update` keeps the label and prompts for the username, password, URL, and notes
+after unlocking. Leave the password blank to keep it. Leave username, URL, or
+notes blank to clear that field. `delete` removes the named entry after unlocking.
+Both commands save the change before reporting success.
+
+```powershell
+.\build-mingw\pm.exe update Demo --vault demo.pmv
+.\build-mingw\pm.exe delete Demo --vault demo.pmv
+```
+
+Changing the master password and persistent unlock sessions remain roadmap items.
+
+## Audit log
+
+For `vault.pmv`, the app appends events to `.pm-vault.pmv.audit.jsonl` in the
+same directory. Each line contains a UTC timestamp, an event name, an outcome,
+and a numeric status. Events cover vault creation, unlock attempts, and
+add, update, and delete operations after unlock. The log contains no passwords,
+entry labels, usernames, URLs, notes, or vault paths.
+
+The app only logs for vaults owned by the current OS account. New logs use
+owner-only permissions on POSIX and allow the owner and SYSTEM on Windows.
+The vault command reports its own result even if the audit append fails.
 
 ## Build and run
 
-Requirements: a C17 compiler, CMake 3.23 or newer, and libsodium 1.0.18 or newer
-(development headers and a library built for the same architecture/toolchain).
-`pkg-config` is optional; CMake can also locate libsodium directly.
+Use a C17 compiler, CMake 3.23 or newer, and libsodium 1.0.18 or newer built
+for your compiler and architecture. Run the build commands from
+`secure-programming`.
 
-Ubuntu / Debian (including WSL):
+### Ubuntu and Debian, including WSL
 
 ```sh
-sudo apt install build-essential cmake libsodium-dev
+sudo apt update
+sudo apt install build-essential cmake libsodium-dev python3
 ```
 
-macOS, with Xcode Command Line Tools and Homebrew installed:
+### macOS
+
+With Xcode Command Line Tools and Homebrew installed, run the following.
 
 ```sh
-brew install cmake libsodium
+brew install cmake libsodium python
 ```
 
-Run these commands from `secure-programming`:
+### Build on Linux or macOS
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
+ctest --test-dir build --output-on-failure
 ./build/pm help
 ```
 
-For a custom libsodium installation, add `-DSodium_ROOT=/path/to/prefix` to the
-configuration command (the prefix should contain `include` and `lib`). If its
-layout differs, set `Sodium_INCLUDE_DIR` to the directory containing `sodium.h`
-and `Sodium_LIBRARY` to the full path of the library instead.
+### Windows with MinGW x64
 
-On Windows, use a compiler with C17 support (for example a recent Visual Studio
-Developer PowerShell), CMake, and compatible libsodium headers/library from the
-[official installation instructions](https://doc.libsodium.org/installation).
-Configure with the paths for your installed package:
+Install CMake and the 64-bit MinGW compiler and Make. The example uses the
+default MSYS2 MINGW64 location. It downloads the official libsodium 1.0.22
+archive into a local build directory and links the library statically, which
+lets `pm.exe` run without setting up a separate libsodium DLL.
+[MSYS2 toolchain packages](https://packages.msys2.org/groups/mingw-w64-x86_64-toolchain) · [libsodium releases and signatures](https://download.libsodium.org/libsodium/releases/)
 
 ```powershell
-cmake -S . -B build -DSodium_INCLUDE_DIR="C:/path/to/libsodium/include" -DSodium_LIBRARY="C:/path/to/libsodium/lib/libsodium.lib"
-cmake --build build --config Debug
-.\build\Debug\pm.exe help
+$env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+$deps = Join-Path $PWD 'build-deps'
+New-Item -ItemType Directory -Force $deps | Out-Null
+curl.exe -fsSL 'https://download.libsodium.org/libsodium/releases/libsodium-1.0.22-mingw.tar.gz' -o "$deps\libsodium.tar.gz"
+tar.exe -xf "$deps\libsodium.tar.gz" -C $deps
+$sodium = Join-Path $deps 'libsodium-win64'
+
+cmake -S . -B build-mingw -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release `
+    "-DSodium_ROOT=$sodium" "-DSodium_LIBRARY=$sodium/lib/libsodium.a" -DPM_SODIUM_STATIC=ON
+cmake --build build-mingw
+ctest --test-dir build-mingw --output-on-failure
+.\build-mingw\pm.exe help
 ```
 
-For a **static** Windows libsodium library, also pass `-DPM_SODIUM_STATIC=ON`
-during configuration. For a DLL build, make the matching libsodium DLL available
-beside `pm.exe` or on `PATH`. Single-configuration Windows generators place the
-executable at `.\build\pm.exe` instead.
+The `cmake -S . -B build-mingw` step creates the configuration cache. After that,
+rebuild with `cmake --build build-mingw`. An existing build configured for DLL
+linking can keep using that setup, or you can use a fresh build directory for
+the static configuration.
 
+### Windows with Visual Studio
 
-CTest support is enabled by default. After building, run:
+Install the Visual Studio C++ desktop workload and use the matching x64
+libsodium MSVC package. The example uses the DLL build for Visual Studio 2022.
+Set the path to the folder where you extracted the package.
+[libsodium Windows installation instructions](https://doc.libsodium.org/installation)
 
-```sh
-ctest --test-dir build --output-on-failure
+```powershell
+$sodium = 'C:\path\to\libsodium'
+$lib = Join-Path $sodium 'x64\Release\v143\dynamic'
+$env:PATH = "$lib;$env:PATH"
+cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64 `
+    "-DSodium_INCLUDE_DIR=$sodium/include" "-DSodium_LIBRARY=$lib/libsodium.lib"
+cmake --build build-vs --config Release
+ctest --test-dir build-vs -C Release --output-on-failure
+.\build-vs\Release\pm.exe help
 ```
 
-On a multi-configuration generator, add `-C Debug`. The C tests cover argument
-parsing, UTF-8, safe output, and storage and encryption with synthetic records.
-Vault tests exercise failed saves, malformed data, incorrect passwords, tampering,
-and reopening an encrypted vault in a second process. POSIX terminal integration
-tests additionally need
-Python 3.8 or newer and a working pseudo-terminal; configuration warns if Python
-is unavailable. They check no-echo prompts, limits, confirmation, cancellation,
-terminal restoration and failure cleanup using synthetic credentials. The
-terminal probe is a test-only executable and never prints input values.
+For other libsodium layouts, use `Sodium_ROOT` for a prefix with `include` and
+`lib`, or specify `Sodium_INCLUDE_DIR` and `Sodium_LIBRARY` separately. Use
+`-DPM_SODIUM_STATIC=ON` when selecting a static Windows library.
 
-Use `-DBUILD_TESTING=OFF` at configuration time to disable test setup. See
-[module boundaries and terminal behavior](src/README.md) for implementation
-details. Visible metadata uses ASCII escaping for non-ASCII/control bytes while
-preserving the original UTF-8 bytes in memory. Passwords are always masked.
+### Tests
+
+CTest runs argument and text handling, storage, encryption, and authentication
+checks with synthetic credentials. On Linux and macOS, Python 3.8 or newer and
+a working pseudo-terminal also enable interactive tests for the shipped
+commands. Configure with `-DBUILD_TESTING=OFF` to build the app alone. See the
+[module notes](src/README.md) for terminal behavior and output escaping.
+
+On Linux, running `vault_authentication` as root also exercises access from a
+second OS account using a synthetic vault in the test directory. It verifies
+that a permissive file mode and a correct password are insufficient for a
+foreign vault, and that saving fails if ownership changes while a writer
+holds the lock.
+
+## Checkpoint 2 progress note
+
+The CLI can create an encrypted vault, add credentials, and reopen the vault
+from a new process. Every record operation requires the master password.
+`list` shows labels and `get` displays escaped metadata with the password masked.
+Wrong passwords, malformed vaults, and failed saves leave the original file
+intact.
+
+Verification started from a fresh checkout with the pending checkpoint changes
+applied and no pre-existing build files.
+
+| Environment | Result |
+| --- | --- |
+| Windows 11 x64, MinGW, libsodium 1.0.22 static | 4 CTest tests passed. The interactive CLI passed in a Windows pseudoconsole. |
+| Windows 11 x64, Visual Studio 2022, libsodium 1.0.22 DLL | 4 CTest tests passed. The interactive CLI passed in a Windows pseudoconsole. |
+| Ubuntu 26.04 under WSL 2, libsodium 1.0.18 | 5 CTest tests passed in Release and in a separate Debug build with address and undefined-behavior sanitizers. |
+
+macOS remains unverified.
 
 ## External dependency justification
 
 **libsodium** provides portable C APIs for Argon2id password-based key derivation, XChaCha20-Poly1305 authenticated encryption, secure random bytes and sensitive-memory cleanup.
 
-**CMake** is a build tool that is convinient for cross-platform
+**CMake** provides a shared build and test setup for Windows, Linux, and macOS.
