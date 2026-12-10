@@ -8,12 +8,12 @@ if [[ $# -gt 1 ]]; then
 fi
 
 project_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+repo_dir=$(dirname -- "$project_dir")
 platform=$(uname -s)
 cmake_args=()
 
 case "$platform" in
     Darwin)
-        data_dir="$HOME/Library/Application Support/SecurePasswordManager"
         if ! xcrun --find clang >/dev/null 2>&1; then
             printf 'Install the Xcode Command Line Tools with xcode-select --install, then rerun the launcher.\n' >&2
             exit 1
@@ -40,9 +40,7 @@ case "$platform" in
             cmake_args+=("-DSodium_ROOT=$sodium_prefix")
         fi
         ;;
-    Linux)
-        data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/secure-password-manager"
-        ;;
+    Linux) ;;
     *)
         printf 'Use run.sh on macOS or Linux, or run.ps1 on Windows.\n' >&2
         exit 1
@@ -64,7 +62,7 @@ if ! build_output=$(cmake -S "$project_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=R
     exit 1
 fi
 
-vault=${1:-"$data_dir/vault.pmv"}
+vault=${1:-"$repo_dir/.runtime/secure-programming/vault.pmv"}
 if [[ "$vault" != /* ]]; then vault="$PWD/$vault"; fi
 vault_dir=$(dirname -- "$vault")
 audit_log="$vault_dir/.pm-$(basename -- "$vault").audit.jsonl"

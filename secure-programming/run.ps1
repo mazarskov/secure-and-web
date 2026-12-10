@@ -3,7 +3,7 @@ param([string] $VaultPath)
 $ErrorActionPreference = 'Stop'
 
 if (-not $VaultPath) {
-    $VaultPath = Join-Path $env:LOCALAPPDATA 'SecurePasswordManager\vault.pmv'
+    $VaultPath = Join-Path (Split-Path -Parent $PSScriptRoot) '.runtime\secure-programming\vault.pmv'
 }
 $VaultPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VaultPath)
 $vaultDirectory = Split-Path -Parent $VaultPath

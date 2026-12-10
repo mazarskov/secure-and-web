@@ -13,9 +13,8 @@ model, vault format, and crypto choices](docs/DESIGN.md).
 From the repository root, run `.\secure-programming\run.ps1` in PowerShell
 with CMake and 64-bit MinGW installed. The launcher downloads and verifies
 libsodium, builds the executable, and opens an interactive menu. On first run,
-it asks you to create your master passphrase. Later runs use the same vault
-at `%LOCALAPPDATA%\SecurePasswordManager\vault.pmv`. Use `-VaultPath` to work
-with an existing vault elsewhere. The menu also shows recent audit events.
+it asks you to create your master passphrase. Use `-VaultPath` to work with
+an existing vault elsewhere. The menu also shows recent audit events.
 
 ## Run on macOS
 
@@ -27,10 +26,16 @@ bash secure-programming/run.sh
 
 The launcher uses the Xcode Command Line Tools. If Homebrew is installed, the
 launcher installs CMake and libsodium when needed, then builds the app and
-opens the menu. The default vault is at
-`~/Library/Application Support/SecurePasswordManager/vault.pmv`. On first run,
-create a master passphrase when prompted. To open a vault copied from another
-machine, pass its path as an argument and use the same master passphrase.
+opens the menu. On first run, create a master passphrase when prompted. To
+open a vault copied from another machine, pass its path as an argument and
+use the same master passphrase.
+
+## Runtime files
+
+Both launchers store the encrypted vault at `.runtime/secure-programming/vault.pmv`
+relative to the repository root, even when launched from another directory.
+The audit log (`.pm-vault.pmv.audit.jsonl`) and write lock (`.pm-vault.pmv.lock`)
+sit beside it. The repository ignores `.runtime/`.
 
 ## Project layout
 
@@ -51,8 +56,9 @@ pm delete LABEL [--vault PATH]            # remove an entry from the current vau
 pm help                                  # show usage
 ```
 
-The default path is `vault.pmv` in the current directory. Each vault command
-prompts for the master password without echo. During `init`, enter and confirm
+When running `pm` directly without `--vault`, it uses `vault.pmv` in the current
+directory. Each vault command prompts for the master password without echo.
+During `init`, enter and confirm
 a passphrase of at least 12 Unicode code points. Labels and entry passwords are
 required. Username, URL, and notes may be left blank.
 
