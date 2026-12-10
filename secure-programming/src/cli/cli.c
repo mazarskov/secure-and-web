@@ -26,7 +26,8 @@ static const field_spec fields[PM_FIELD_COUNT] = {
 };
 
 static pm_status read_validated(const char *prompt, bool hidden, size_t minimum_characters,
-                                size_t maximum, char *buffer, size_t capacity, size_t *length);
+                                pm_status short_status, size_t maximum, char *buffer,
+                                size_t capacity, size_t *length);
 
 static bool valid_field(pm_field field)
 {
@@ -128,7 +129,7 @@ static pm_status write_entry(pm_vault **vault, const pm_record *existing)
     for (size_t field = first_field; field < PM_FIELD_COUNT; ++field) {
         capacity += fields[field].maximum + 1U;
     }
-    char *input = pm_crypto_alloc(capacity);
+    char *input = pm_vault_alloc_record_input(*vault, capacity);
     if (input == NULL) {
         return PM_ERROR;
     }
@@ -145,7 +146,8 @@ static pm_status write_entry(pm_vault **vault, const pm_record *existing)
         const bool keep_on_empty = updating && field == PM_FIELD_PASSWORD;
         if (keep_on_empty) {
             status = read_validated(fields[field].prompt, true, 0,
-                                    fields[field].maximum, next, field_capacity, &length);
+                                    PM_INPUT_ERROR, fields[field].maximum,
+                                    next, field_capacity, &length);
         } else {
             status = pm_cli_read_field((pm_field)field, next, field_capacity, &length);
         }
@@ -169,7 +171,6 @@ static pm_status write_entry(pm_vault **vault, const pm_record *existing)
         status = pm_vault_change_and_close(vault, updating ? PM_VAULT_UPDATE : PM_VAULT_ADD,
                                            entry.fields[PM_FIELD_LABEL], &entry);
     }
-    pm_crypto_free(input);
     return status;
 }
 
@@ -305,6 +306,14 @@ int pm_cli_run(int argc, char *const argv[])
     if (status == PM_OK && fflush(stdout) == EOF) {
         status = PM_ERROR;
     }
+    if (status == PM_MASTER_TOO_SHORT) {
+        fprintf(stderr, "Master password must be at least %u characters.\n", PM_MASTER_MIN_CHARS);
+        return PM_INPUT_ERROR;
+    }
+    if (status == PM_MASTER_MISMATCH) {
+        fputs("Master password confirmation did not match.\n", stderr);
+        return PM_INPUT_ERROR;
+    }
     if (status != PM_OK) {
         fprintf(stderr, "%s\n", error_message(status, request.command));
     }
@@ -312,8 +321,8 @@ int pm_cli_run(int argc, char *const argv[])
 }
 
 static pm_status read_validated(const char *prompt, bool hidden, size_t minimum_characters,
-                                size_t maximum, char *buffer, size_t capacity,
-                                size_t *length)
+                                pm_status short_status, size_t maximum, char *buffer,
+                                size_t capacity, size_t *length)
 {
     if (length != NULL) {
         *length = 0;
@@ -326,9 +335,12 @@ static pm_status read_validated(const char *prompt, bool hidden, size_t minimum_
     pm_status status = pm_platform_read_line(prompt, hidden, buffer,
                                              maximum + 1U, length);
     size_t characters;
-    if (status == PM_OK && (!pm_text_validate(buffer, *length, &characters) ||
-                           characters < minimum_characters)) {
-        status = PM_INPUT_ERROR;
+    if (status == PM_OK) {
+        if (!pm_text_validate(buffer, *length, &characters)) {
+            status = PM_INPUT_ERROR;
+        } else if (characters < minimum_characters) {
+            status = short_status;
+        }
     }
     if (status != PM_OK) {
         pm_crypto_wipe(buffer, capacity);
@@ -341,8 +353,8 @@ pm_status pm_cli_read_master(bool creating, char *buffer, size_t capacity,
                              size_t *length)
 {
     pm_status status = read_validated(creating ? "New master password (hidden): " :
-        "Master password (hidden): ", true, creating ? PM_MASTER_MIN_CHARS : 1U, PM_MASTER_MAX,
-        buffer, capacity, length);
+        "Master password (hidden): ", true, creating ? PM_MASTER_MIN_CHARS : 1U,
+        creating ? PM_MASTER_TOO_SHORT : PM_INPUT_ERROR, PM_MASTER_MAX, buffer, capacity, length);
     if (status != PM_OK || !creating) {
         return status;
     }
@@ -354,10 +366,11 @@ pm_status pm_cli_read_master(bool creating, char *buffer, size_t capacity,
     } else {
         size_t confirmation_length;
         status = read_validated("Confirm master password (hidden): ", true,
-            1U, PM_MASTER_MAX, confirmation, confirmation_capacity, &confirmation_length);
+            0U, PM_INPUT_ERROR, PM_MASTER_MAX, confirmation, confirmation_capacity,
+            &confirmation_length);
         if (status == PM_OK && (confirmation_length != *length ||
             !pm_crypto_equal(buffer, confirmation, *length))) {
-            status = PM_INPUT_ERROR;
+            status = PM_MASTER_MISMATCH;
         }
         pm_crypto_free(confirmation);
     }
@@ -380,7 +393,7 @@ pm_status pm_cli_read_field(pm_field field, char *buffer, size_t capacity,
     }
     const field_spec *spec = &fields[field];
     return read_validated(spec->prompt, spec->hidden, spec->required ? 1U : 0U,
-                           spec->maximum, buffer, capacity, length);
+                           PM_INPUT_ERROR, spec->maximum, buffer, capacity, length);
 }
 
 bool pm_cli_write_password(FILE *output)

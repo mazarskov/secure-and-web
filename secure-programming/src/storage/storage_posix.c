@@ -185,12 +185,13 @@ static int open_audit(const pm_storage_lock *target)
     return -1;
 }
 
-void pm_storage_append_audit(const char *vault_path, const char *line, size_t bytes)
+void pm_storage_append_audit(const char *vault_path, const char *line, size_t bytes,
+                             bool allow_missing_vault)
 {
     if (line == NULL || bytes == 0 || bytes > PM_STORAGE_AUDIT_MAX_BYTES) {
         return;
     }
-    pm_storage_lock *target = open_target(vault_path, false);
+    pm_storage_lock *target = open_target(vault_path, allow_missing_vault);
     if (target == NULL) {
         return;
     }

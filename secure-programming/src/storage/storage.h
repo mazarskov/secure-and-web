@@ -4,6 +4,7 @@
 #include "status.h"
 #include "vault/format.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #define PM_STORAGE_AUDIT_PREFIX "{\"timestamp\":\""
@@ -42,7 +43,9 @@ pm_status pm_storage_write(pm_storage_lock *lock, pm_storage_write_mode mode,
                            const unsigned char header[PM_VAULT_HEADER_BYTES],
                            const unsigned char *ciphertext, size_t ciphertext_bytes);
 
-/* Best-effort append to the private audit sidecar of an existing owned vault. */
-void pm_storage_append_audit(const char *vault_path, const char *line, size_t bytes);
+/* Best-effort append to a private audit sidecar. A missing vault is permitted
+ * for rejected creation attempts. Existing vaults must always be owned. */
+void pm_storage_append_audit(const char *vault_path, const char *line, size_t bytes,
+                             bool allow_missing_vault);
 
 #endif

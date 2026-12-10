@@ -8,6 +8,30 @@ One master password unlocks a local encrypted vault. Each command performs one
 operation and closes the vault when it exits. See the [architecture, threat
 model, vault format, and crypto choices](docs/DESIGN.md).
 
+## Run on Windows
+
+From the repository root, run `.\secure-programming\run.ps1` in PowerShell
+with CMake and 64-bit MinGW installed. The launcher downloads and verifies
+libsodium, builds the executable, and opens an interactive menu. On first run,
+it asks you to create your master passphrase. Later runs use the same vault
+at `%LOCALAPPDATA%\SecurePasswordManager\vault.pmv`. Use `-VaultPath` to work
+with an existing vault elsewhere. The menu also shows recent audit events.
+
+## Run on macOS
+
+From the repository root, open Terminal and run:
+
+```sh
+bash secure-programming/run.sh
+```
+
+The launcher uses the Xcode Command Line Tools. If Homebrew is installed, the
+launcher installs CMake and libsodium when needed, then builds the app and
+opens the menu. The default vault is at
+`~/Library/Application Support/SecurePasswordManager/vault.pmv`. On first run,
+create a master passphrase when prompted. To open a vault copied from another
+machine, pass its path as an argument and use the same master passphrase.
+
 ## Project layout
 
 - [`src/`](src/README.md) contains the executable and the CLI, terminal, text, crypto, vault, storage, and audit modules.
@@ -70,9 +94,14 @@ and a numeric status. Events cover vault creation, unlock attempts, and
 add, update, and delete operations after unlock. The log contains no passwords,
 entry labels, usernames, URLs, notes, or vault paths.
 
-The app only logs for vaults owned by the current OS account. New logs use
-owner-only permissions on POSIX and allow the owner and SYSTEM on Windows.
-The vault command reports its own result even if the audit append fails.
+For an existing vault, the app checks that it belongs to the current OS
+account before logging. New logs use owner-only permissions on POSIX and
+allow the owner and SYSTEM on Windows.
+If vault creation is stopped by invalid input or cancellation, the app can
+create the same private audit sidecar before the vault exists. Status `5` means
+the new master password was too short, and `6` means confirmation did not
+match. Both use exit code `2` in the CLI. The vault command reports its own
+result even if the audit append fails.
 
 ## Build and run
 

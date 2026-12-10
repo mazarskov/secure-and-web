@@ -37,9 +37,10 @@ manually echoes only escaped, non-secret input. UTF-8 bytes are preserved in
 memory; displayed backslashes are doubled and non-ASCII/control bytes use
 `\xHH`. Secret prompts produce no per-character output. Backspace deletes the
 last UTF-8 sequence, Ctrl+U clears the line, Ctrl+C/Ctrl+Z cancel, and Ctrl+D
-rejects input as EOF. Overflow rejects the whole line after Enter, even if the
-user presses backspace. Pending input is flushed at prompt boundaries to avoid
-carrying secret typeahead into the next prompt or shell.
+rejects input as EOF. On overflow, the reader wipes the line immediately and
+rejects it on Enter, even if the user presses backspace. Pending input is flushed
+at prompt boundaries to avoid carrying secret typeahead into the next prompt or
+shell.
 
 On POSIX, temporary handlers turn SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGTSTP and
 SIGPIPE into cleanup while a prompt is active; suspend is treated as cancellation.
@@ -59,11 +60,13 @@ returns a handle only after authentication and parsing succeed. Read handles
 release the key immediately. Write handles retain the key and writer lock until
 close, which releases the lock and wipes the key and decrypted records.
 
-`add` collects fields in one guarded buffer after acquiring an authenticated
+`add` and `update` collect fields in a guarded buffer owned by the authenticated
 write handle. A duplicate label stops collection before the password prompt.
-The vault publishes the new file while the lock is held. The same write
-operation handles additions, updates, and deletions and closes the handle on
-success or failure. `list` and `get` use a read handle and escape displayed text.
+After encrypting an addition, update, or deletion, the vault wipes the key,
+decrypted records, and any input buffer before publishing the ciphertext. The
+writer lock remains held through publication. Closing the handle also wipes
+those buffers if the command fails or is canceled before encryption. `list`
+and `get` use a read handle and escape displayed text.
 
 Storage receives ciphertext and public metadata. The vault encryption API
 authenticates the header and ciphertext before calling the payload parser.

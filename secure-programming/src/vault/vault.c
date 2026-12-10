@@ -13,6 +13,7 @@ struct pm_vault {
     pm_vault_key *key;
     pm_vault_records records;
     pm_storage_lock *lock;
+    char *record_input;
 };
 
 static pm_status read_key(pm_vault_password_reader read_password,
@@ -112,6 +113,15 @@ const pm_record *pm_vault_entries(const pm_vault *vault, size_t *count)
     return vault == NULL ? NULL : vault->records.items;
 }
 
+char *pm_vault_alloc_record_input(pm_vault *vault, size_t capacity)
+{
+    if (vault == NULL || vault->lock == NULL || vault->record_input != NULL || capacity == 0) {
+        return NULL;
+    }
+    vault->record_input = pm_crypto_alloc(capacity);
+    return vault->record_input;
+}
+
 static pm_status update_records(pm_vault_records *records, pm_vault_change change,
                                  pm_record_field target, const pm_record *replacement)
 {
@@ -165,29 +175,35 @@ pm_status pm_vault_change_and_close(pm_vault **vault, pm_vault_change change,
 
     pm_vault *opened = *vault;
     *vault = NULL;
+    pm_storage_lock *lock = opened->lock;
     pm_status status = PM_ERROR;
     pm_storage_blob encrypted = {0};
-    if (opened->lock != NULL && opened->key != NULL) {
+    if (lock != NULL && opened->key != NULL) {
         status = update_records(&opened->records, change, target, replacement);
         if (status == PM_OK) {
             status = pm_vault_encrypt(opened->key, opened->records.items,
                                       opened->records.count, &encrypted);
         }
-        if (status == PM_OK) {
-            status = pm_storage_write(opened->lock, PM_STORAGE_REPLACE, encrypted.header,
-                                      encrypted.ciphertext, encrypted.ciphertext_bytes);
-        }
+    }
+
+    /* Keep the writer lock through publication after wiping the vault secrets. */
+    opened->lock = NULL;
+    pm_vault_close(opened);
+    if (status == PM_OK) {
+        status = pm_storage_write(lock, PM_STORAGE_REPLACE, encrypted.header,
+                                  encrypted.ciphertext, encrypted.ciphertext_bytes);
     }
     pm_storage_blob_free(&encrypted);
-    pm_vault_close(opened);
+    pm_storage_lock_release(lock);
     return status;
 }
 
 void pm_vault_close(pm_vault *vault)
 {
     if (vault != NULL) {
-        pm_vault_records_free(&vault->records);
         pm_vault_key_free(vault->key);
+        pm_vault_records_free(&vault->records);
+        pm_crypto_free(vault->record_input);
         pm_storage_lock_release(vault->lock);
         free(vault);
     }

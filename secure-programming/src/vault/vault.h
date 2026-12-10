@@ -36,6 +36,10 @@ pm_status pm_vault_unlock(const char *path, pm_vault_access access,
 /* Borrow authenticated record views until the handle is closed. */
 const pm_record *pm_vault_entries(const pm_vault *vault, size_t *count);
 
+/* Allocate one guarded input buffer for a write handle. The vault owns it
+ * and wipes it when the handle is closed or before publishing a change. */
+char *pm_vault_alloc_record_input(pm_vault *vault, size_t capacity);
+
 /* Apply one change under an authenticated write lock and close the handle.
  * The target identifies an existing entry for update and delete. Replacement
  * fields are borrowed for add and update. *vault is cleared on either outcome. */

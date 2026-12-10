@@ -43,6 +43,9 @@ void pm_audit_record(const char *vault_path, pm_audit_event event, pm_status sta
         "\"event\":\"%s\",\"outcome\":\"%s\",\"status\":%d}\n",
         timestamp, names[event], outcome, (int)status);
     if (written > 0 && (size_t)written < sizeof line) {
-        pm_storage_append_audit(vault_path, line, (size_t)written);
+        const bool rejected_enrollment = event == PM_AUDIT_VAULT_CREATE &&
+            (status == PM_MASTER_TOO_SHORT || status == PM_MASTER_MISMATCH ||
+             status == PM_INPUT_ERROR || status == PM_INTERRUPTED);
+        pm_storage_append_audit(vault_path, line, (size_t)written, rejected_enrollment);
     }
 }

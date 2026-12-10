@@ -84,6 +84,7 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
             break;
         }
         if (overflow) {
+            pm_crypto_wipe(&byte, sizeof byte);
             continue; /* Drain to Enter, without retaining or echoing excess input. */
         }
         if (byte == 8U || byte == 127U) {
@@ -98,6 +99,7 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
             }
         } else if (used == capacity - 1U) {
             overflow = true;
+            pm_crypto_wipe(buffer, capacity);
         } else {
             buffer[used++] = (char)byte;
             if (echo && !pm_text_write_escaped(stderr, (const char *)&byte, 1)) {

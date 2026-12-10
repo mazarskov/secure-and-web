@@ -367,12 +367,12 @@ class TerminalTests(unittest.TestCase):
                 session.read_until(b"Confirm master password (hidden): ")
                 confirmation = secret if matching else b"different-long-passphrase"
                 session.send(confirmation + b"\n")
-                session.finish(0 if matching else 2, secret)
+                session.finish(0 if matching else 6, secret)
                 self.assertTrue(confirmation not in session.output)
 
     def test_creation_minimum_counts_unicode_scalars(self):
-        self.prompt("new", b"short\n", 2, b"short")
-        self.prompt("new", ("\U0001f510" * 11).encode() + b"\n", 2)
+        self.prompt("new", b"short\n", 5, b"short")
+        self.prompt("new", ("\U0001f510" * 11).encode() + b"\n", 5)
         session = self.session("new")
         session.read_until(b": ")
         secret = ("\U0001f510" * 12).encode()
@@ -380,6 +380,33 @@ class TerminalTests(unittest.TestCase):
         session.read_until(b"Confirm master password (hidden): ")
         session.send(secret + b"\n")
         session.finish(0, secret, len(secret))
+
+    def test_init_validation_message_and_audit(self):
+        master = b"synthetic-long-passphrase"
+        short = b"short-only"
+        different = b"different-long-passphrase"
+        start = b"New master password (hidden): "
+        confirm = b"Confirm master password (hidden): "
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "vault.pmv"
+            _, stderr = self.command(directory, ["init"], [(start, short + b"\n")],
+                                     status=2, secrets=(short,))
+            self.assertIn(b"Master password must be at least 12 characters.", stderr)
+            self.assertNotIn(confirm, stderr)
+            _, stderr = self.command(directory, ["init"],
+                                     [(start, master + b"\n"), (confirm, different + b"\n")],
+                                     status=2, secrets=(master, different))
+            self.assertIn(b"Master password confirmation did not match.", stderr)
+            self.assertFalse(path.exists())
+            log = path.with_name(".pm-vault.pmv.audit.jsonl")
+            data = log.read_bytes()
+            for secret in (short, master, different):
+                self.assertNotIn(secret, data)
+            self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+            events = [json.loads(line) for line in data.splitlines()]
+            self.assertEqual([(event["event"], event["outcome"], event["status"])
+                              for event in events],
+                             [("vault_create", "failure", 5), ("vault_create", "failure", 6)])
 
     def test_field_boundaries_and_overflow_cleanup(self):
         for mode, limit in (("label", 256), ("password", 1024), ("notes", 4096)):
