@@ -253,15 +253,16 @@ pm_status pm_storage_lock_acquire(const char *path, pm_storage_lock **result)
     return PM_OK;
 }
 
-static HANDLE open_audit(const pm_storage_lock *target)
+static HANDLE open_audit(const pm_storage_lock *target, bool append)
 {
     wchar_t path[MAX_PATH];
     if (!sibling_path(target, L".pm-", target->path + target->directory_length,
                       L".audit.jsonl", path)) {
         return INVALID_HANDLE_VALUE;
     }
-    HANDLE handle = open_private_file(path, target->user, GENERIC_READ | FILE_APPEND_DATA,
-                                      FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_ALWAYS);
+    HANDLE handle = open_private_file(path, target->user, GENERIC_READ | (append ? FILE_APPEND_DATA : 0),
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                      append ? OPEN_ALWAYS : OPEN_EXISTING);
     if (handle == INVALID_HANDLE_VALUE) {
         return INVALID_HANDLE_VALUE;
     }
@@ -273,7 +274,8 @@ static HANDLE open_audit(const pm_storage_lock *target)
         info.nNumberOfLinks == 1 &&
         ((info.nFileSizeHigh == 0 && info.nFileSizeLow == 0) ||
          (ReadFile(handle, prefix, sizeof prefix, &read_bytes, NULL) &&
-          read_bytes == sizeof prefix && memcmp(prefix, PM_STORAGE_AUDIT_PREFIX, sizeof prefix) == 0))) {
+          read_bytes == sizeof prefix && memcmp(prefix, PM_STORAGE_AUDIT_PREFIX, sizeof prefix) == 0)) &&
+        (append || SetFilePointer(handle, 0, NULL, FILE_BEGIN) == 0)) {
         return handle;
     }
     CloseHandle(handle);
@@ -290,13 +292,36 @@ void pm_storage_append_audit(const char *vault_path, const char *line, size_t by
     if (target == NULL) {
         return;
     }
-    HANDLE handle = open_audit(target);
+    HANDLE handle = open_audit(target, true);
     if (handle != INVALID_HANDLE_VALUE) {
         DWORD written;
         (void)WriteFile(handle, line, (DWORD)bytes, &written, NULL);
         CloseHandle(handle);
     }
     pm_storage_lock_release(target);
+}
+
+FILE *pm_storage_open_audit(const char *vault_path)
+{
+    pm_storage_lock *target = open_target(vault_path, false);
+    if (target == NULL) {
+        return NULL;
+    }
+    HANDLE handle = open_audit(target, false);
+    pm_storage_lock_release(target);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return NULL;
+    }
+    const int fd = _open_osfhandle((intptr_t)handle, _O_RDONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(handle);
+        return NULL;
+    }
+    FILE *stream = _fdopen(fd, "rb");
+    if (stream == NULL) {
+        _close(fd);
+    }
+    return stream;
 }
 
 static bool write_all(HANDLE handle, const unsigned char *data, size_t bytes)

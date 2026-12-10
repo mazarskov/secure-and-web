@@ -1,7 +1,7 @@
 # Module boundaries
 
-The executable initializes libsodium and dispatches `init`, `add`, `list`,
-`get`, `update`, `delete`, and `help`. Invalid arguments return 2. Initialization
+The executable initializes libsodium and dispatches `init`, `session`, `add`,
+`list`, `get`, `copy`, `update`, `delete`, and `help`. Invalid arguments return 2. Initialization
 failure returns 1.
 Tests exercise the vault lifecycle through both a synthetic password reader and
 the commands' hidden terminal prompts.
@@ -10,7 +10,9 @@ the commands' hidden terminal prompts.
 | --- | --- | --- |
 | `main.c` | Initialize dependencies, dispatch CLI requests and return exit status; convert Windows arguments to UTF-8 | Implemented |
 | `crypto/crypto.c/.h` | Library initialization, guarded allocations, wiping, and secret comparison | Implemented |
-| `cli/cli.c/.h` | Argument parsing, vault command dispatch, bounded prompts and escaped/masked output | Implemented |
+| `cli/cli.c/.h` | Argument parsing, session menu, vault command dispatch, bounded prompts and escaped/masked output | Implemented |
+| `clock/` | Monotonic deadline shared by the menu, terminal prompts, and vault operations | Implemented |
+| `clipboard/` | Authenticated password delivery to the desktop clipboard on Windows, macOS, and X11 | Implemented |
 | `terminal/platform.h`, `terminal/terminal.c` | Public terminal-input API and shared bounded input, editing, safe echo and cleanup | Implemented |
 | `terminal/terminal_windows.c` | Windows console settings, input events, cancellation and UTF-8 conversion | Implemented |
 | `terminal/terminal_posix.c` | Linux/macOS terminal settings, signal handling and input polling | Implemented |

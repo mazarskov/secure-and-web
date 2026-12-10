@@ -7,9 +7,14 @@ if (-not $VaultPath) {
 }
 $VaultPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($VaultPath)
 $vaultDirectory = Split-Path -Parent $VaultPath
-$auditPath = Join-Path $vaultDirectory ('.pm-' + (Split-Path -Leaf $VaultPath) + '.audit.jsonl')
 $buildDirectory = Join-Path $PSScriptRoot 'build-launcher'
 $exe = Join-Path $buildDirectory 'pm.exe'
+$config = Join-Path $PSScriptRoot 'config/session.conf'
+$setting = Get-Content -LiteralPath $config -Raw
+if ($setting -cnotmatch '\A\s*session_timeout_seconds\s*=\s*([0-9]+)\s*\z') {
+    throw "Set session_timeout_seconds in $config to a whole number from 1 to 86400."
+}
+$timeout = $Matches[1]
 
 function Invoke-BuildStep([string] $Program, [string[]] $Arguments, [string] $Failure) {
     $buildOutput = & $Program @Arguments
@@ -83,54 +88,13 @@ function Build-PasswordManager {
     }
 }
 
-function Invoke-Vault([string] $Command, [string] $Label) {
-    $vaultArguments = @($Command, '--vault', $VaultPath)
-    if ($Command -in @('get', 'update', 'delete')) {
-        $vaultArguments += @('--', $Label)
-    }
-
-    $start = [Diagnostics.ProcessStartInfo]::new($exe)
-    $start.UseShellExecute = $false
-    # Quote Windows argv explicitly so Windows PowerShell also preserves quotes in labels.
-    $start.Arguments = ($vaultArguments | ForEach-Object {
-        '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
-    }) -join ' '
-    $child = [Diagnostics.Process]::Start($start)
-    try {
-        $child.WaitForExit()
-        return $child.ExitCode
-    } finally {
-        $child.Dispose()
-    }
-}
-
 Build-PasswordManager
 [void] [IO.Directory]::CreateDirectory($vaultDirectory)
 Write-Host "Vault: $VaultPath"
-while (-not (Test-Path -LiteralPath $VaultPath -PathType Leaf)) {
+$launchArguments = @('session', $timeout, '--vault', $VaultPath)
+if (-not (Test-Path -LiteralPath $VaultPath -PathType Leaf)) {
     Write-Host 'Create your vault with a master passphrase of at least 12 characters. Press Ctrl+C to exit.'
-    $result = Invoke-Vault 'init'
-    if ($result -ne 0 -and $result -ne 2) { exit $result }
+    $launchArguments += '--create'
 }
-
-$commands = @{'1' = 'list'; '2' = 'add'; '3' = 'get'; '4' = 'update'; '5' = 'delete'}
-while ($true) {
-    Write-Host "`n1. List entries    2. Add entry     3. View entry"
-    Write-Host '4. Update entry   5. Delete entry  6. View audit log  Q. Quit'
-    $choice = Read-Host 'Choose an option'
-    if ($null -eq $choice -or $choice -eq 'q') { break }
-    if ($choice -eq '6') {
-        if (Test-Path -LiteralPath $auditPath -PathType Leaf) {
-            Write-Host $auditPath
-            Get-Content -LiteralPath $auditPath -Tail 20
-        } else {
-            Write-Host 'No audit events have been saved yet.'
-        }
-    } elseif ($commands.ContainsKey($choice)) {
-        $command = $commands[$choice]
-        $label = if ($command -in @('get', 'update', 'delete')) { Read-Host 'Entry label' }
-        [void] (Invoke-Vault $command $label)
-    } else {
-        Write-Host 'Choose 1 through 6 or Q.'
-    }
-}
+& $exe @launchArguments
+exit $LASTEXITCODE

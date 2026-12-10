@@ -4,9 +4,9 @@ A cross-platform, single-user, offline CLI password-manager project for a secure
 
 ## Scope
 
-One master password unlocks a local encrypted vault. Each command performs one
-operation and closes the vault when it exits. See the [architecture, threat
-model, vault format, and crypto choices](docs/DESIGN.md).
+One master password unlocks a local encrypted vault. The launcher can reuse
+that login for several operations. See the [architecture, threat model, vault
+format, and crypto choices](docs/DESIGN.md).
 
 ## Run on Windows
 
@@ -37,6 +37,20 @@ relative to the repository root, even when launched from another directory.
 The audit log (`.pm-vault.pmv.audit.jsonl`) and write lock (`.pm-vault.pmv.lock`)
 sit beside it. The repository ignores `.runtime/`.
 
+## Login and session timeout
+
+Enter your master passphrase once when the launcher opens. Choose **8. Log out**
+to lock the vault or **Q. Quit** to close the app. After logout or expiration,
+choose **L. Log in** to unlock it again. The session keeps only the vault key in
+guarded memory between actions. It checks access to the current vault and
+clears decrypted records after each action.
+
+Set `session_timeout_seconds` in [`config/session.conf`](config/session.conf)
+and restart the launcher to apply it. The default is `300` seconds (5 minutes).
+Use a whole number from `1` to `86400`. The timer runs from login, including
+while you are using the menu. If it expires during an edit prompt, the edit
+is discarded. Direct one-shot commands have their own authentication prompt.
+
 ## Project layout
 
 - [`src/`](src/README.md) contains the executable and the CLI, terminal, text, crypto, vault, storage, and audit modules.
@@ -48,18 +62,20 @@ sit beside it. The repository ignores `.runtime/`.
 
 ```text
 pm init [--vault PATH]                    # create an encrypted vault after password confirmation
+pm session SECONDS [--vault PATH]         # open a menu with a time-limited login
 pm add [--vault PATH]                     # unlock, then prompt for credential fields
 pm list [--vault PATH]                    # list entry labels after unlock
 pm get LABEL [--vault PATH]               # display metadata with the password masked
+pm copy LABEL [--vault PATH]              # copy an entry password to the desktop clipboard
 pm update LABEL [--vault PATH]            # change an entry's credential fields
 pm delete LABEL [--vault PATH]            # remove an entry from the current vault
 pm help                                  # show usage
 ```
 
 When running `pm` directly without `--vault`, it uses `vault.pmv` in the current
-directory. Each vault command prompts for the master password without echo.
-During `init`, enter and confirm
-a passphrase of at least 12 Unicode code points. Labels and entry passwords are
+directory. Standalone vault commands prompt for the master password without echo.
+During `init`, enter and confirm a passphrase of at least 12 Unicode code points.
+Labels and entry passwords are
 required. Username, URL, and notes may be left blank.
 
 Use a local filesystem that supports file ownership. Each existing vault and
@@ -79,6 +95,12 @@ Run this example in PowerShell after building with MinGW. Enter `Demo` when
 Labels are case-sensitive. For a label that starts with a dash, put it after
 `--`, as in `pm get --vault demo.pmv -- -example`. A label passed as an argument
 may appear in shell history. Credential passwords appear as `[hidden]` in `get`.
+Choose **7. Copy password** in the unlocked launcher menu and enter the label
+to paste the password into another app. Windows asks the OS to exclude
+the copy from clipboard history and sync. macOS marks the copy as sensitive.
+Linux clipboard copying requires an X11 clipboard and `xclip`. The copied
+password remains available to other apps that can read the desktop clipboard
+until the clipboard is cleared or overwritten.
 
 `update` keeps the label and prompts for the username, password, URL, and notes
 after unlocking. Leave the password blank to keep it. Leave username, URL, or
@@ -90,15 +112,15 @@ Both commands save the change before reporting success.
 .\build-mingw\pm.exe delete Demo --vault demo.pmv
 ```
 
-Changing the master password and persistent unlock sessions remain roadmap items.
+Changing the master password remains a roadmap item.
 
 ## Audit log
 
 For `vault.pmv`, the app appends events to `.pm-vault.pmv.audit.jsonl` in the
 same directory. Each line contains a UTC timestamp, an event name, an outcome,
-and a numeric status. Events cover vault creation, unlock attempts, and
-add, update, and delete operations after unlock. The log contains no passwords,
-entry labels, usernames, URLs, notes, or vault paths.
+and a numeric status. Events cover vault creation, unlock attempts, session locks, and
+add, update, delete, and password-copy operations after unlock. The log
+contains no passwords, entry labels, usernames, URLs, notes, or vault paths.
 
 For an existing vault, the app checks that it belongs to the current OS
 account before logging. New logs use owner-only permissions on POSIX and

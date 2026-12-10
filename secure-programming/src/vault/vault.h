@@ -5,8 +5,10 @@
 #include "status.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef struct pm_vault pm_vault;
+typedef struct pm_vault_session pm_vault_session;
 
 typedef enum {
     PM_VAULT_READ,
@@ -32,6 +34,16 @@ pm_status pm_vault_initialize(const char *path, pm_vault_password_reader read_pa
  * unlocked handle. A write handle holds the writer lock until it is closed. */
 pm_status pm_vault_unlock(const char *path, pm_vault_access access,
                            pm_vault_password_reader read_password, pm_vault **vault);
+
+/* Start a timed session for this path. The path must outlive the session.
+ * Session operations still open and authenticate the current file each time.
+ * Close any operation handle before ending its session. */
+pm_status pm_vault_session_begin(const char *path, bool create, unsigned timeout_seconds,
+                                 pm_vault_password_reader read_password, pm_vault_session **session);
+uint64_t pm_vault_session_deadline(const pm_vault_session *session);
+pm_status pm_vault_session_open(const pm_vault_session *session, pm_vault_access access,
+                                pm_vault **vault);
+void pm_vault_session_close(pm_vault_session *session);
 
 /* Borrow authenticated record views until the handle is closed. */
 const pm_record *pm_vault_entries(const pm_vault *vault, size_t *count);

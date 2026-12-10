@@ -22,6 +22,7 @@ endif()
 
 add_library(pm_core STATIC
     src/audit/audit.c
+    src/clock/clock.c
     src/crypto/crypto.c
     src/storage/storage.c
     src/terminal/terminal.c
@@ -33,15 +34,27 @@ add_library(pm_core STATIC
 )
 if(WIN32)
     target_sources(pm_core PRIVATE
+        src/clipboard/clipboard_windows.c
         src/storage/storage_windows.c
         src/terminal/terminal_windows.c
     )
-    target_link_libraries(pm_core PRIVATE advapi32)
+    target_link_libraries(pm_core PRIVATE advapi32 user32)
 else()
     target_sources(pm_core PRIVATE
         src/storage/storage_posix.c
         src/terminal/terminal_posix.c
     )
+    if(APPLE)
+        enable_language(OBJC)
+        find_library(PM_APPKIT AppKit REQUIRED)
+        find_library(PM_FOUNDATION Foundation REQUIRED)
+        target_sources(pm_core PRIVATE src/clipboard/clipboard_macos.m)
+        set_source_files_properties(src/clipboard/clipboard_macos.m PROPERTIES
+            COMPILE_OPTIONS "-fobjc-arc;-fobjc-arc-exceptions")
+        target_link_libraries(pm_core PRIVATE "${PM_APPKIT}" "${PM_FOUNDATION}" objc)
+    else()
+        target_sources(pm_core PRIVATE src/clipboard/clipboard_linux.c)
+    endif()
 endif()
 target_include_directories(pm_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(pm_core PRIVATE Sodium::Sodium pm_warnings)

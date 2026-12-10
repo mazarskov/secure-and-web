@@ -12,9 +12,9 @@ The project is a single-user, offline command-line password manager that stores 
 
 Checkpoint 2 implements `init`, `add`, `list`, `get` and `help`. The project
 also implements `update` and `delete` with the same authenticated write lock.
-Each vault command performs one operation and wipes sensitive state before exit.
-The interface displays entry passwords as `[hidden]`. Persistent sessions,
-explicit `lock`/`unlock`, and `change-master` remain future work.
+Each standalone command performs one operation and wipes sensitive state before
+exit. The launcher offers a timed login with explicit logout and re-login. The
+interface displays entry passwords as `[hidden]`. `change-master` remains future work.
 
 The security objectives are confidentiality and integrity of vault contents at rest:
 
@@ -74,9 +74,11 @@ On **save**:
 2. crypto encrypts/authenticates them using a newly generated nonce
 3. storage atomically replaces the vault on disk.
 
-The CLI displays labels and requested non-password fields with safe escaping. It never prints master or credential passwords, provides no reveal option, and does not log secret-bearing input or buffers.
+The CLI displays labels and requested non-password fields with safe escaping. It never prints master or credential passwords. After authentication, an explicit `copy` command sends only the selected entry's password to the desktop clipboard and wipes the unlocked vault before logging the result.
 
-The audit module emits one JSON object per event to `.pm-<vault filename>.audit.jsonl` next to the vault. Each object contains only `timestamp` (UTC), `event` (`vault_create`, `vault_unlock`, `record_add`, `record_update`, or `record_delete`), `outcome` (`success`, `failure`, or `canceled`), and the numeric `status`. A failed unlock uses the same status for a wrong passphrase and invalid vault data. Failed password setup uses status 5 for a short passphrase and 6 for a confirmation mismatch. Both return exit code 2 from the CLI. Record changes are logged only after successful unlock.
+The timed session keeps a guarded key for the selected vault path in the menu process. Each action opens the current owned file and authenticates its contents with that key. Writers acquire the same lock used by standalone commands and release it after the action. The app wipes decrypted records after each action and wipes the key on logout, expiry, or exit. The lifetime in `config/session.conf` is measured from login on a monotonic clock. Prompt polling checks the deadline while waiting for input, and an expired edit is discarded before publication.
+
+The audit module emits one JSON object per event to `.pm-<vault filename>.audit.jsonl` next to the vault. Each object contains only `timestamp` (UTC), `event` (`vault_create`, `vault_unlock`, `vault_lock`, `record_add`, `record_update`, `record_delete`, or `password_copy`), `outcome` (`success`, `failure`, `canceled`, or `expired`), and the numeric `status`. A failed unlock uses the same status for a wrong passphrase and invalid vault data. Failed password setup uses status 5 for a short passphrase and 6 for a confirmation mismatch. Both return exit code 2 from the CLI. Record changes and copy attempts are logged only after successful unlock.
 
 Storage checks ownership of the audit file and any existing vault, and skips linked audit files. An invalid or canceled password setup may write the sidecar before the vault exists. Storage appends each event in a single bounded write. Audit appends are best effort and independent of vault saves. The log is readable by its owner and can be altered or removed by accounts with sufficient filesystem permissions.
 
@@ -95,10 +97,10 @@ The architecture diagram shows logical calls rather than directly coupling all m
 | Vault at rest / modification | Bit-flips, replacement, forged records, altered encryption metadata | AEAD authentication with an authenticated header as associated data; validate magic, version, KDF limits, file size and payload length before allocation or KDF work; reject authentication failures without releasing plaintext. |
 | Vault at rest / rollback or deletion | Attacker restores an older valid vault or deletes it | Restrictive permissions reduce unauthorized access; backups support recovery. Atomic saves protect against incomplete writes, but do not detect rollback or prevent deletion by an authorized filesystem actor. No rollback detection is provided. |
 | Vault at rest / partial write | Power loss leaves a corrupted or half-written vault | Write a same-directory temporary file with restrictive permissions, flush data, then atomically replace the destination where supported; document platform-specific durability limits; never overwrite the original before a successful encrypted write. |
-| Vault in memory / command lifetime | Plaintext credentials or derived key exposed by a memory scraper, swap, crash dump or overly long operation | Keep plaintext and key lifetime short; use `sodium_malloc`/`sodium_free` and `sodium_mlock` where feasible, wipe secrets on success and handled failures, and exit after each command. Explicit session locking remains future work. |
+| Vault in memory / command lifetime | Plaintext credentials or derived key exposed by a memory scraper, swap, crash dump or overly long operation | Keep plaintext and keys in guarded allocations. Each action wipes plaintext on completion or failure. Standalone commands wipe the key before exit, and the menu wipes its session key on explicit logout or automatic expiry. |
 | Vault in memory / parser | Crafted vault causes integer overflow, out-of-bounds read/write, unbounded allocation, or malformed-record processing | Enforce total-size, record-count, field-length and checked-arithmetic limits; parse only **after** authentication. |
 | Interface / input | Oversized or malformed labels, terminal-control injection, command injection, format-string bugs | Bounded input and explicit length checks; escape control characters in displayed fields; use fixed format strings; avoid invoking a shell with user data. |
-| Interface / output | Secret leaks via stdout, scrollback, redirected output or clipboard | Never print master or credential passwords; `get` uses the fixed mask `[hidden]`. No reveal, clipboard or plaintext export operation is provided. Both password prompts disable echo. Other displayed fields may be sensitive and are shown only after authentication. |
+| Interface / output | Secret leaks via stdout, scrollback, redirected output or clipboard | Never print master or credential passwords. `get` uses the fixed mask `[hidden]` and both password prompts disable echo. Copying is opt-in and sends the secret only to the OS clipboard. Windows excludes it from system clipboard history and sync, and macOS attaches a concealed-content marker. Apps with clipboard access may still read it. |
 | Interface / error handling | Distinguishable password vs. tampered-file messages reveal internal state; diagnostic logs leak values | Generic unlock/authentication failure status, structured audit events with fixed fields and no credential data, and consistent cleanup across errors. |
 | Dependencies / distribution | Modified or outdated crypto library; unsafe build flags | Pin/document a supported libsodium version and download from trusted distribution channels; enable compiler warnings, CI tests and platform-specific hardening. |
 
@@ -167,7 +169,7 @@ Windows uses UTF-8 paths converted to UTF-16 within the standard Win32 path limi
 - The default path is `vault.pmv` relative to the current working directory. An explicit path may be relative or absolute; the parent directory must already exist.
 - Accept `--vault PATH` at most once after the command, before or after the label for `get`. Support `--` to end option parsing, allowing labels beginning with `-`. Reject unknown options, missing values and extra arguments. No arguments prints usage and returns exit code 2.
 - The label is the only credential field accepted as an argument; its possible visibility in shell history is documented. Passwords are accepted only through an interactive no-echo terminal prompt, never through arguments, environment variables, files or redirected stdin.
-- Each command runs in a fresh locked state. Existing-vault commands authenticate once; failed authentication ends the command. There is no cached key or session between invocations.
+- Each standalone command runs in a fresh locked state. The menu may reuse an authenticated key within a single timed process.
 - Successful AEAD verification authenticates the master password. Only after verification and successful record parsing may a command expose metadata or modify the vault. Even listing an empty vault requires authentication.
 - `init` and `add` report success only after storage confirms persistence. Failed validation or authentication must not modify the vault. Mutating commands serialize access across the complete read/modify/save operation to prevent lost updates.
 - Wipe mutable master-password input immediately after derivation, including confirmation copies. Wipe keys, record passwords and serialized/decrypted payloads on success and every handled failure; restore terminal settings on handled cancellation. Forced process termination and a compromised OS remain outside this cleanup guarantee.

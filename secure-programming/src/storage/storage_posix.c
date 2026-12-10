@@ -159,14 +159,14 @@ pm_status pm_storage_lock_acquire(const char *path, pm_storage_lock **result)
     return PM_OK;
 }
 
-static int open_audit(const pm_storage_lock *target)
+static int open_audit(const pm_storage_lock *target, bool append)
 {
     char *name = sidecar_name(target, ".audit.jsonl");
     if (name == NULL) {
         return -1;
     }
-    const int fd = openat(target->directory, name,
-                          O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
+    const int access = append ? O_RDWR | O_APPEND | O_CREAT : O_RDONLY;
+    const int fd = openat(target->directory, name, access | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK,
                           S_IRUSR | S_IWUSR);
     free(name);
     if (fd < 0) {
@@ -195,7 +195,7 @@ void pm_storage_append_audit(const char *vault_path, const char *line, size_t by
     if (target == NULL) {
         return;
     }
-    const int fd = open_audit(target);
+    const int fd = open_audit(target, true);
     if (fd >= 0) {
         ssize_t written;
         do {
@@ -204,6 +204,24 @@ void pm_storage_append_audit(const char *vault_path, const char *line, size_t by
         close(fd);
     }
     pm_storage_lock_release(target);
+}
+
+FILE *pm_storage_open_audit(const char *vault_path)
+{
+    pm_storage_lock *target = open_target(vault_path, false);
+    if (target == NULL) {
+        return NULL;
+    }
+    const int fd = open_audit(target, false);
+    pm_storage_lock_release(target);
+    if (fd < 0) {
+        return NULL;
+    }
+    FILE *stream = fdopen(fd, "r");
+    if (stream == NULL) {
+        close(fd);
+    }
+    return stream;
 }
 
 static bool write_all(int fd, const unsigned char *data, size_t bytes)

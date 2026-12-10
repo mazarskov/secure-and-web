@@ -61,6 +61,10 @@ static int check_arguments(void)
     char *dash_label[] = {"pm", "get", "--vault", "v.pmv", "--", "--vault"};
     CHECK(pm_cli_parse(6, dash_label, &request) == PM_OK);
     CHECK(strcmp(request.label, "--vault") == 0);
+    char *session[] = {"pm", "session", "300", "--vault", "v.pmv", "--create"};
+    CHECK(pm_cli_parse(6, session, &request) == PM_OK);
+    CHECK(request.command == PM_COMMAND_SESSION && request.timeout_seconds == 300U);
+    CHECK(request.create_session_vault && strcmp(request.vault_path, "v.pmv") == 0);
     char *commands[] = {"init", "add", "list"};
     for (size_t i = 0; i < sizeof commands / sizeof commands[0]; ++i) {
         char *args[] = {"pm", commands[i]};
@@ -78,6 +82,13 @@ static int check_arguments(void)
         {3, {"pm", "get", "--reveal"}},
         {4, {"pm", "get", "one", "two"}},
         {3, {"pm", "list", "unexpected"}},
+        {2, {"pm", "session"}},
+        {3, {"pm", "session", "0"}},
+        {3, {"pm", "session", "-1"}},
+        {3, {"pm", "session", "86401"}},
+        {3, {"pm", "session", "5minutes"}},
+        {5, {"pm", "session", "10", "--create", "--create"}},
+        {3, {"pm", "list", "--create"}},
         {3, {"pm", "init", "--vault"}},
         {4, {"pm", "add", "--vault", ""}},
         {6, {"pm", "list", "--vault", "a", "--vault", "b"}},

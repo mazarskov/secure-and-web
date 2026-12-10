@@ -4,6 +4,7 @@
 
 #include "platform.h"
 
+#include "clock/clock.h"
 #include "crypto/crypto.h"
 #include "terminal_backend.h"
 #include "text/text.h"
@@ -38,7 +39,8 @@ static bool erase_last(char *buffer, size_t *used, bool echo)
 }
 
 pm_status pm_platform_read_line(const char *prompt, bool hidden,
-                                char *buffer, size_t capacity, size_t *length)
+                                char *buffer, size_t capacity, size_t *length,
+                                uint64_t deadline_ms)
 {
     terminal state = {0};
     pm_status status = PM_ERROR;
@@ -54,6 +56,9 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
         return PM_ERROR;
     }
     pm_crypto_wipe(buffer, capacity);
+    if (pm_clock_expired(deadline_ms)) {
+        return PM_SESSION_EXPIRED;
+    }
     if (!pm_terminal_begin(&state)) {
         goto cleanup;
     }
@@ -63,6 +68,10 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
     }
     prompted = true;
     for (;;) {
+        if (pm_clock_expired(deadline_ms)) {
+            status = PM_SESSION_EXPIRED;
+            break;
+        }
         const read_result result = pm_terminal_read_byte(&state, &byte);
         if (result == READ_AGAIN) {
             continue;
@@ -119,6 +128,9 @@ cleanup:
     }
     if (status == PM_OK && pm_terminal_cancelled()) {
         status = PM_INTERRUPTED;
+    }
+    if (status == PM_OK && pm_clock_expired(deadline_ms)) {
+        status = PM_SESSION_EXPIRED;
     }
     if (status != PM_OK) {
         pm_crypto_wipe(buffer, capacity);

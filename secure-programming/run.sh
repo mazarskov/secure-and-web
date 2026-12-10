@@ -9,6 +9,13 @@ fi
 
 project_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(dirname -- "$project_dir")
+config="$project_dir/config/session.conf"
+setting=$(<"$config")
+if [[ ! "$setting" =~ ^[[:space:]]*session_timeout_seconds[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*$ ]]; then
+    printf 'Set session_timeout_seconds in %s to a whole number from 1 to 86400.\n' "$config" >&2
+    exit 2
+fi
+timeout=${BASH_REMATCH[1]}
 platform=$(uname -s)
 cmake_args=()
 
@@ -65,41 +72,12 @@ fi
 vault=${1:-"$repo_dir/.runtime/secure-programming/vault.pmv"}
 if [[ "$vault" != /* ]]; then vault="$PWD/$vault"; fi
 vault_dir=$(dirname -- "$vault")
-audit_log="$vault_dir/.pm-$(basename -- "$vault").audit.jsonl"
 mkdir -p -- "$vault_dir"
 printf 'Vault: %s\n' "$vault"
 
-while [[ ! -f "$vault" ]]; do
+launch_args=(session "$timeout" --vault "$vault")
+if [[ ! -f "$vault" ]]; then
     printf 'Create your vault with a master passphrase of at least 12 characters. Press Ctrl+C to exit.\n'
-    if "$pm" init --vault "$vault"; then break; else status=$?; fi
-    if [[ "$status" -ne 2 ]]; then exit "$status"; fi
-done
-
-while true; do
-    printf '\n1. List entries    2. Add entry     3. View entry\n'
-    printf '4. Update entry   5. Delete entry  6. View audit log  Q. Quit\n'
-    IFS= read -r -p 'Choose an option: ' choice || break
-    case "$choice" in
-        1) "$pm" list --vault "$vault" || : ;;
-        2) "$pm" add --vault "$vault" || : ;;
-        3|4|5)
-            case "$choice" in
-                3) action=get ;;
-                4) action=update ;;
-                5) action=delete ;;
-            esac
-            IFS= read -r -p 'Entry label: ' label || break
-            "$pm" "$action" --vault "$vault" -- "$label" || :
-            ;;
-        6)
-            if [[ -f "$audit_log" ]]; then
-                printf '%s\n' "$audit_log"
-                tail -n 20 "$audit_log" || :
-            else
-                printf 'No audit events have been saved yet.\n'
-            fi
-            ;;
-        q|Q) break ;;
-        *) printf 'Choose 1 through 6 or Q.\n' ;;
-    esac
-done
+    launch_args+=(--create)
+fi
+exec "$pm" "${launch_args[@]}"

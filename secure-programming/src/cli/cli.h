@@ -15,13 +15,17 @@ typedef enum {
     PM_COMMAND_LIST,
     PM_COMMAND_GET,
     PM_COMMAND_UPDATE,
-    PM_COMMAND_DELETE
+    PM_COMMAND_DELETE,
+    PM_COMMAND_COPY,
+    PM_COMMAND_SESSION
 } pm_command;
 
 typedef struct {
     pm_command command;
     const char *vault_path;
     const char *label;
+    unsigned timeout_seconds;
+    bool create_session_vault;
 } pm_request;
 
 /* Request strings borrow argv storage; no secrets are accepted in argv. */

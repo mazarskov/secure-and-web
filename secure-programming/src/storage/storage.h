@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #define PM_STORAGE_AUDIT_PREFIX "{\"timestamp\":\""
 #define PM_STORAGE_AUDIT_MAX_BYTES 160U
@@ -47,5 +48,6 @@ pm_status pm_storage_write(pm_storage_lock *lock, pm_storage_write_mode mode,
  * for rejected creation attempts. Existing vaults must always be owned. */
 void pm_storage_append_audit(const char *vault_path, const char *line, size_t bytes,
                              bool allow_missing_vault);
+FILE *pm_storage_open_audit(const char *vault_path);
 
 #endif
