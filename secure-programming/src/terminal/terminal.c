@@ -11,6 +11,59 @@
 
 #include <stdio.h>
 
+bool pm_platform_screen_begin(pm_screen *screen)
+{
+    screen->active = pm_terminal_screen_enable(&screen->previous_mode);
+    if (!screen->active || (fputs("\x1b[?1049h", stdout) != EOF && fflush(stdout) == 0)) {
+        return true;
+    }
+    pm_platform_screen_end(screen);
+    return false;
+}
+
+bool pm_platform_screen_redraw(const pm_screen *screen)
+{
+    return !screen->active || fputs("\x1b[2J\x1b[H", stdout) != EOF;
+}
+
+void pm_platform_screen_end(pm_screen *screen)
+{
+    if (screen->active) {
+        fputs("\x1b[?1049l", stdout);
+        fflush(stdout);
+        pm_terminal_screen_disable(screen->previous_mode);
+        screen->active = false;
+    }
+}
+
+#ifndef _WIN32
+/* On POSIX, arrows and other special keys arrive as Escape-prefixed bytes. */
+static pm_status read_escape(terminal *state, uint64_t deadline_ms)
+{
+    unsigned char byte = 0;
+    pm_status status = PM_BACK;
+    read_result result = pm_terminal_read_byte(state, &byte, 40);
+    if (result == READ_BYTE && (byte == '[' || byte == 'O')) {
+        status = PM_OK;
+        for (size_t i = 0; i < 32U && !pm_clock_expired(deadline_ms); ++i) {
+            pm_crypto_wipe(&byte, sizeof byte);
+            result = pm_terminal_read_byte(state, &byte, 40);
+            if (result != READ_BYTE || (byte >= 0x40U && byte <= 0x7eU)) {
+                break;
+            }
+        }
+    }
+    pm_crypto_wipe(&byte, sizeof byte);
+    if (result == READ_CANCEL || pm_terminal_cancelled()) {
+        return PM_INTERRUPTED;
+    }
+    if (result == READ_ERROR) {
+        return PM_ERROR;
+    }
+    return pm_clock_expired(deadline_ms) ? PM_SESSION_EXPIRED : status;
+}
+#endif
+
 static bool erase_last(char *buffer, size_t *used, bool echo)
 {
     if (*used == 0U) {
@@ -40,8 +93,9 @@ static bool erase_last(char *buffer, size_t *used, bool echo)
 
 pm_status pm_platform_read_line(const char *prompt, bool hidden,
                                 char *buffer, size_t capacity, size_t *length,
-                                uint64_t deadline_ms)
+                                pm_prompt options)
 {
+    const uint64_t deadline_ms = options.deadline_ms;
     terminal state = {0};
     pm_status status = PM_ERROR;
     size_t used = 0;
@@ -72,12 +126,23 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
             status = PM_SESSION_EXPIRED;
             break;
         }
-        const read_result result = pm_terminal_read_byte(&state, &byte);
+        const read_result result = pm_terminal_read_byte(&state, &byte, 100);
         if (result == READ_AGAIN) {
             continue;
         }
         if (result == READ_ERROR || result == READ_CANCEL) {
             status = result == READ_CANCEL ? PM_INTERRUPTED : PM_ERROR;
+            break;
+        }
+        if (options.escape_back && byte == 27U) {
+#ifdef _WIN32
+            status = PM_BACK;
+#else
+            status = read_escape(&state, deadline_ms);
+            if (status == PM_OK) {
+                continue;
+            }
+#endif
             break;
         }
         if (byte == 3U || byte == 26U) { /* Ctrl+C / Ctrl+Z: cancel, never suspend. */

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <errno.h>
 #include <poll.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static const int handled_signals[] = {
@@ -93,14 +94,26 @@ bool pm_terminal_output_is_terminal(void)
     return isatty(STDERR_FILENO) != 0;
 }
 
-read_result pm_terminal_read_byte(terminal *state, unsigned char *byte)
+bool pm_terminal_screen_enable(uint32_t *previous_mode)
+{
+    (void)previous_mode;
+    const char *type = getenv("TERM");
+    return isatty(STDOUT_FILENO) && type != NULL && *type != '\0' && strcmp(type, "dumb") != 0;
+}
+
+void pm_terminal_screen_disable(uint32_t previous_mode)
+{
+    (void)previous_mode;
+}
+
+read_result pm_terminal_read_byte(terminal *state, unsigned char *byte, int wait_ms)
 {
     (void)state;
     if (pm_terminal_cancelled()) {
         return READ_CANCEL;
     }
     struct pollfd descriptor = {STDIN_FILENO, POLLIN, 0};
-    const int ready = poll(&descriptor, 1, 100);
+    const int ready = poll(&descriptor, 1, wait_ms);
     if (ready < 0) {
         return errno == EINTR ? READ_AGAIN : READ_ERROR;
     }

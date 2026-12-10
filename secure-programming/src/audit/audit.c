@@ -39,7 +39,7 @@ void pm_audit_record(const char *vault_path, pm_audit_event event, pm_status sta
     const char *outcome = "failure";
     if (status == PM_OK) {
         outcome = "success";
-    } else if (status == PM_INTERRUPTED) {
+    } else if (status == PM_INTERRUPTED || status == PM_BACK) {
         outcome = "canceled";
     } else if (status == PM_SESSION_EXPIRED) {
         outcome = "expired";
@@ -52,7 +52,7 @@ void pm_audit_record(const char *vault_path, pm_audit_event event, pm_status sta
     if (written > 0 && (size_t)written < sizeof line) {
         const bool rejected_enrollment = event == PM_AUDIT_VAULT_CREATE &&
             (status == PM_MASTER_TOO_SHORT || status == PM_MASTER_MISMATCH ||
-             status == PM_INPUT_ERROR || status == PM_INTERRUPTED);
+             status == PM_INPUT_ERROR || status == PM_INTERRUPTED || status == PM_BACK);
         pm_storage_append_audit(vault_path, line, (size_t)written, rejected_enrollment);
     }
 }

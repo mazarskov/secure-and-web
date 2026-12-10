@@ -70,7 +70,24 @@ bool pm_terminal_output_is_terminal(void)
     return GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode) != 0;
 }
 
-read_result pm_terminal_read_byte(terminal *state, unsigned char *byte)
+bool pm_terminal_screen_enable(uint32_t *previous_mode)
+{
+    const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode;
+    if (!GetConsoleMode(output, &mode) ||
+        !SetConsoleMode(output, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING)) {
+        return false;
+    }
+    *previous_mode = (uint32_t)mode;
+    return true;
+}
+
+void pm_terminal_screen_disable(uint32_t previous_mode)
+{
+    (void)SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), (DWORD)previous_mode);
+}
+
+read_result pm_terminal_read_byte(terminal *state, unsigned char *byte, int wait_ms)
 {
     if (pm_terminal_cancelled()) {
         return READ_CANCEL;
@@ -87,7 +104,7 @@ read_result pm_terminal_read_byte(terminal *state, unsigned char *byte)
             pm_crypto_wipe(&state->repeated_character, sizeof state->repeated_character);
         }
     } else {
-        const DWORD wait = WaitForSingleObject(state->input, 100);
+        const DWORD wait = WaitForSingleObject(state->input, (DWORD)wait_ms);
         if (wait == WAIT_TIMEOUT) {
             return READ_AGAIN;
         }

@@ -19,12 +19,12 @@ sys.argv[1:] = []
 
 
 class TerminalSession:
-    def __init__(self, mode, *args, program=PROBE, cwd=None, env=None):
+    def __init__(self, mode, *args, program=PROBE, cwd=None, env=None, screen=False):
         self.master, self.slave = pty.openpty()
         self.before = termios.tcgetattr(self.slave)
         self.process = subprocess.Popen(
             [program, mode, *args], stdin=self.slave,
-            stdout=self.slave if program == PROBE else subprocess.PIPE, stderr=self.slave,
+            stdout=self.slave if program == PROBE or screen else subprocess.PIPE, stderr=self.slave,
             start_new_session=True, cwd=cwd, env=env,
         )
         self.output = bytearray()
@@ -82,8 +82,8 @@ class TerminalSession:
 
 
 class TerminalTests(unittest.TestCase):
-    def session(self, mode, *args, program=PROBE, cwd=None, env=None):
-        session = TerminalSession(mode, *args, program=program, cwd=cwd, env=env)
+    def session(self, mode, *args, program=PROBE, cwd=None, env=None, screen=False):
+        session = TerminalSession(mode, *args, program=program, cwd=cwd, env=env, screen=screen)
         self.addCleanup(session.close)
         return session
 
@@ -122,7 +122,7 @@ class TerminalTests(unittest.TestCase):
             start = self.exchange(session, [
                 (b"New master password (hidden): ", master),
                 (b"Confirm master password (hidden): ", master),
-                (menu, b"1"),
+                (menu, b"1"), (menu, b"0"),
                 (menu, b"2"), (b"Label: ", b"Local entry"),
                 (b"Username (optional): ", b""), (b"Password (hidden): ", password),
                 (b"URL (optional): ", b""), (b"Notes (optional, hidden): ", b""),
@@ -132,17 +132,18 @@ class TerminalTests(unittest.TestCase):
                          (b"Password (hidden): ", password + b"\n"), (b"URL (optional): ", b"\n"),
                          (b"Notes (optional, hidden): ", b"\n")], secrets=(master, password))
             self.exchange(session, [
-                (menu, b"1"),
-                (menu, b"3"), (b"Entry label: ", b"Local entry"),
-                (menu, b"6"),
-                (menu, b"8"), (menu, b"l"), (unlock, wrong),
-                (menu, b"l"), (unlock, master), (menu, b"q"),
+                (menu, b"1"), (menu, b"0"),
+                (menu, b"3"), (b"Entry label: ", b"Local entry"), (menu, b"0"),
+                (menu, b"6"), (menu, b"0"),
+                (menu, b"7"), (menu, b"1"), (unlock, wrong),
+                (menu, b"1"), (unlock, master), (menu, b"0"),
             ], start)
             stdout = session.finish_command(0, (master, wrong, password))
             self.assertIn(b"Vault created.", stdout)
             self.assertIn(b"Other process\n", stdout)
             self.assertIn(b"Password: [hidden]", stdout)
-            self.assertIn(b"Vault locked. L. Log in", stdout)
+            self.assertIn(b"Vault locked\n", stdout)
+            self.assertIn(b"1. Log in        0. Quit", stdout)
             self.assertIn(b'"event":"record_add"', stdout)
             self.assertEqual(bytes(session.output).count(b"\nMaster password (hidden): "), 2)
             log = Path(directory) / ".pm-vault.pmv.audit.jsonl"
@@ -164,10 +165,11 @@ class TerminalTests(unittest.TestCase):
             ])
             start = session.read_until(b"Notes (optional, hidden): ", start)
             start = self.exchange(session, [
-                (menu, b"l"), (b"Master password (hidden): ", master), (menu, b"1"),
+                (menu, b"1"), (b"Master password (hidden): ", master), (menu, b"1"),
+                (menu, b"0"),
             ], start)
             start = session.read_until(menu, start)
-            self.exchange(session, [(menu, b"q")], start)
+            self.exchange(session, [(menu, b"0")], start)
             stdout = session.finish_command(0, (master, password))
             self.assertEqual(stdout.count(b"Session expired."), 2)
             self.assertIn(b"Vault has no entries.", stdout)
@@ -175,6 +177,58 @@ class TerminalTests(unittest.TestCase):
             events = [json.loads(line) for line in log.read_bytes().splitlines()]
             self.assertEqual([entry["status"] for entry in events if entry["event"] == "record_add"], [8])
             self.assertEqual([entry["status"] for entry in events if entry["event"] == "vault_lock"], [8, 8])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "uses a synthetic X11 clipboard helper")
+    def test_session_redraw_escape_and_copy_from_entry_details(self):
+        master = b"synthetic menu master"
+        password = b"synthetic menu password"
+        unsaved = b"synthetic abandoned password"
+        menu = b"Choose an option: "
+        with tempfile.TemporaryDirectory() as directory:
+            helper = Path(directory) / "xclip"
+            helper.write_text("#!/bin/sh\ncat > clipboard\n")
+            helper.chmod(0o700)
+            env = dict(os.environ, PATH=directory + os.pathsep + os.defpath,
+                       DISPLAY=":fixture", TERM="xterm")
+            session = self.session("session", "30", "--create", program=PM,
+                                   cwd=directory, env=env, screen=True)
+            start = session.read_until(b"New master password (hidden): ")
+            session.send(b"partial setup\x1b")
+            start = self.exchange(session, [
+                (menu, b"1"), (b"New master password (hidden): ", master),
+                (b"Confirm master password (hidden): ", master),
+                (menu, b"2"), (b"Label: ", b"Discarded entry"),
+                (b"Username (optional): ", b""),
+            ], start)
+            start = session.read_until(b"Password (hidden): ", start)
+            session.send(unsaved + b"\x1b")
+            start = self.exchange(session, [
+                (menu, b"2"), (b"Label: ", b"Saved entry"),
+                (b"Username (optional): ", b""), (b"Password (hidden): ", password),
+                (b"URL (optional): ", b""), (b"Notes (optional, hidden): ", b""),
+                (menu, b"3"),
+            ], start)
+            start = session.read_until(b"Entry label: ", start)
+            session.send(b"partial label\x1b")
+            start = self.exchange(session, [(menu, b"3")], start)
+            start = session.read_until(b"Entry label: ", start)
+            session.send(b"\x1b[ASaved entry\n")
+            start = session.read_until(b"Password: [hidden]", start)
+            start = session.read_until(b"1. Copy password", start)
+            start = self.exchange(session, [(menu, b"1")], start)
+            start = session.read_until(b"Password copied to the clipboard.", start)
+            start = self.exchange(session, [(menu, b"0"), (menu, b"1")], start)
+            start = session.read_until(b"Vault entries", start)
+            start = session.read_until(menu, start)
+            session.send(b"\x1b")
+            self.exchange(session, [(menu, b"0")], start)
+            session.finish_command(0, (master, password, unsaved, b"partial setup"))
+            self.assertIn(b"\x1b[?1049h", session.output)
+            self.assertIn(b"\x1b[?1049l", session.output)
+            self.assertGreaterEqual(session.output.count(b"\x1b[2J\x1b[H"), 8)
+            self.assertEqual((Path(directory) / "clipboard").read_bytes(), password)
+            self.assertIn(b"Vault entries\r\n\r\nSaved entry\r\n", session.output)
+            self.assertNotIn(b"7. Copy password", session.output)
 
     def test_help_and_invalid_arguments_do_not_prompt(self):
         result = subprocess.run([PM, "help"], input=b"", capture_output=True, timeout=5)

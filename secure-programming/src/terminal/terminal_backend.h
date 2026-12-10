@@ -5,6 +5,7 @@
  * The context stays on the caller's stack; this split adds no allocations. */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef enum {
     READ_BYTE, READ_AGAIN, READ_ERROR, READ_CANCEL
@@ -48,6 +49,8 @@ bool pm_terminal_begin(terminal *state);
 bool pm_terminal_end(terminal *state);
 bool pm_terminal_cancelled(void);
 bool pm_terminal_output_is_terminal(void);
-read_result pm_terminal_read_byte(terminal *state, unsigned char *byte);
+read_result pm_terminal_read_byte(terminal *state, unsigned char *byte, int wait_ms);
+bool pm_terminal_screen_enable(uint32_t *previous_mode);
+void pm_terminal_screen_disable(uint32_t previous_mode);
 
 #endif

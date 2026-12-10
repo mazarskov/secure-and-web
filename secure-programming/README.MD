@@ -39,11 +39,15 @@ sit beside it. The repository ignores `.runtime/`.
 
 ## Login and session timeout
 
-Enter your master passphrase once when the launcher opens. Choose **8. Log out**
-to lock the vault or **Q. Quit** to close the app. After logout or expiration,
-choose **L. Log in** to unlock it again. The session keeps only the vault key in
+Enter your master passphrase once when the launcher opens. Choose **7. Log out**
+to lock the vault or **0. Quit** from the main menu. After logout or expiration,
+choose **1. Log in** to unlock it again. The session keeps only the vault key in
 guarded memory between actions. It checks access to the current vault and
 clears decrypted records after each action.
+
+The menu redraws as you navigate. Press **Esc** at a prompt to return to the
+main menu, or to the locked screen while logging in. Esc discards unfinished
+entry edits. Detail, list, and audit screens also have **0. Back**.
 
 Set `session_timeout_seconds` in [`config/session.conf`](config/session.conf)
 and restart the launcher to apply it. The default is `300` seconds (5 minutes).
@@ -95,8 +99,9 @@ Run this example in PowerShell after building with MinGW. Enter `Demo` when
 Labels are case-sensitive. For a label that starts with a dash, put it after
 `--`, as in `pm get --vault demo.pmv -- -example`. A label passed as an argument
 may appear in shell history. Credential passwords appear as `[hidden]` in `get`.
-Choose **7. Copy password** in the unlocked launcher menu and enter the label
-to paste the password into another app. Windows asks the OS to exclude
+Choose **3. View entry** in the unlocked launcher menu and enter the label.
+On the entry details screen, choose **1. Copy password** to paste the password
+into another app. Windows asks the OS to exclude
 the copy from clipboard history and sync. macOS marks the copy as sensitive.
 Linux clipboard copying requires an X11 clipboard and `xclip`. The copied
 password remains available to other apps that can read the desktop clipboard

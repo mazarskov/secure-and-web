@@ -11,6 +11,7 @@ typedef enum {
     PM_MASTER_MISMATCH = 6,
     PM_CLIPBOARD_ERROR = 7,
     PM_SESSION_EXPIRED = 8,
+    PM_BACK = 9,
     PM_INTERRUPTED = 130
 } pm_status;
 
