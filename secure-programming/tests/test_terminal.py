@@ -107,8 +107,9 @@ class TerminalTests(unittest.TestCase):
     def exchange(self, session, responses, start=0):
         for marker, response in responses:
             start = session.read_until(marker, start)
-            self.assertFalse(termios.tcgetattr(session.slave)[3] & termios.ECHO)
-            session.send(response + b"\n")
+            if response is not None:
+                self.assertFalse(termios.tcgetattr(session.slave)[3] & termios.ECHO)
+                session.send(response + b"\n")
         return start
 
     def test_session_reuses_login_and_can_log_out(self):
@@ -118,11 +119,11 @@ class TerminalTests(unittest.TestCase):
         menu = b"Choose an option: "
         unlock = b"Master password (hidden): "
         with tempfile.TemporaryDirectory() as directory:
-            session = self.session("session", "30", "--create", program=PM, cwd=directory)
+            session = self.session("session", "30", "--create", program=PM, cwd=directory, screen=True)
             start = self.exchange(session, [
                 (b"New master password (hidden): ", master),
                 (b"Confirm master password (hidden): ", master),
-                (menu, b"1"), (menu, b"0"),
+                (menu, b"1"), (b"Vault has no entries.", b"0"),
                 (menu, b"2"), (b"Label: ", b"Local entry"),
                 (b"Username (optional): ", b""), (b"Password (hidden): ", password),
                 (b"URL (optional): ", b""), (b"Notes (optional, hidden): ", b""),
@@ -132,19 +133,19 @@ class TerminalTests(unittest.TestCase):
                          (b"Password (hidden): ", password + b"\n"), (b"URL (optional): ", b"\n"),
                          (b"Notes (optional, hidden): ", b"\n")], secrets=(master, password))
             self.exchange(session, [
-                (menu, b"1"), (menu, b"0"),
-                (menu, b"3"), (b"Entry label: ", b"Local entry"), (menu, b"0"),
-                (menu, b"6"), (menu, b"0"),
-                (menu, b"7"), (menu, b"1"), (unlock, wrong),
+                (menu, b"1"), (b"Up/Down to select, Enter to view, 0. Back", b""),
+                (menu, b"0"), (b"Up/Down to select, Enter to view, 0. Back", b"0"),
+                (menu, b"3"), (menu, b"0"),
+                (menu, b"4"), (menu, b"1"), (unlock, wrong),
                 (menu, b"1"), (unlock, master), (menu, b"0"),
             ], start)
-            stdout = session.finish_command(0, (master, wrong, password))
-            self.assertIn(b"Vault created.", stdout)
-            self.assertIn(b"Other process\n", stdout)
-            self.assertIn(b"Password: [hidden]", stdout)
-            self.assertIn(b"Vault locked\n", stdout)
-            self.assertIn(b"1. Log in        0. Quit", stdout)
-            self.assertIn(b'"event":"record_add"', stdout)
+            session.finish_command(0, (master, wrong, password))
+            self.assertIn(b"Vault created.", session.output)
+            self.assertIn(b"Other process\r\n", session.output)
+            self.assertIn(b"Password: [hidden]", session.output)
+            self.assertIn(b"Vault locked\r\n", session.output)
+            self.assertIn(b"1. Log in        0. Quit", session.output)
+            self.assertIn(b'"event":"record_add"', session.output)
             self.assertEqual(bytes(session.output).count(b"\nMaster password (hidden): "), 2)
             log = Path(directory) / ".pm-vault.pmv.audit.jsonl"
             events = [json.loads(line) for line in log.read_bytes().splitlines()]
@@ -155,7 +156,7 @@ class TerminalTests(unittest.TestCase):
         password = b"synthetic discarded password"
         menu = b"Choose an option: "
         with tempfile.TemporaryDirectory() as directory:
-            session = self.session("session", "2", "--create", program=PM, cwd=directory)
+            session = self.session("session", "2", "--create", program=PM, cwd=directory, screen=True)
             start = self.exchange(session, [
                 (b"New master password (hidden): ", master),
                 (b"Confirm master password (hidden): ", master),
@@ -166,24 +167,25 @@ class TerminalTests(unittest.TestCase):
             start = session.read_until(b"Notes (optional, hidden): ", start)
             start = self.exchange(session, [
                 (menu, b"1"), (b"Master password (hidden): ", master), (menu, b"1"),
-                (menu, b"0"),
+                (b"Vault has no entries.", b"0"),
             ], start)
             start = session.read_until(menu, start)
             self.exchange(session, [(menu, b"0")], start)
-            stdout = session.finish_command(0, (master, password))
-            self.assertEqual(stdout.count(b"Session expired."), 2)
-            self.assertIn(b"Vault has no entries.", stdout)
+            session.finish_command(0, (master, password))
+            self.assertEqual(session.output.count(b"Session expired."), 2)
+            self.assertIn(b"Vault has no entries.", session.output)
             log = Path(directory) / ".pm-vault.pmv.audit.jsonl"
             events = [json.loads(line) for line in log.read_bytes().splitlines()]
             self.assertEqual([entry["status"] for entry in events if entry["event"] == "record_add"], [8])
             self.assertEqual([entry["status"] for entry in events if entry["event"] == "vault_lock"], [8, 8])
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "uses a synthetic X11 clipboard helper")
-    def test_session_redraw_escape_and_copy_from_entry_details(self):
+    def test_session_selects_entries_and_runs_detail_actions(self):
         master = b"synthetic menu master"
         password = b"synthetic menu password"
         unsaved = b"synthetic abandoned password"
         menu = b"Choose an option: "
+        picker = b"Up/Down to select, Enter to view, 0. Back"
         with tempfile.TemporaryDirectory() as directory:
             helper = Path(directory) / "xclip"
             helper.write_text("#!/bin/sh\ncat > clipboard\n")
@@ -204,22 +206,29 @@ class TerminalTests(unittest.TestCase):
             session.send(unsaved + b"\x1b")
             start = self.exchange(session, [
                 (menu, b"2"), (b"Label: ", b"Saved entry"),
+                (b"Username (optional): ", b""), (b"Password (hidden): ", b"different credential"),
+                (b"URL (optional): ", b""), (b"Notes (optional, hidden): ", b""),
+                (menu, b"2"), (b"Label: ", b"Second entry"),
                 (b"Username (optional): ", b""), (b"Password (hidden): ", password),
                 (b"URL (optional): ", b""), (b"Notes (optional, hidden): ", b""),
-                (menu, b"3"),
+                (menu, b"1"),
             ], start)
-            start = session.read_until(b"Entry label: ", start)
-            session.send(b"partial label\x1b")
-            start = self.exchange(session, [(menu, b"3")], start)
-            start = session.read_until(b"Entry label: ", start)
-            session.send(b"\x1b[ASaved entry\n")
+            start = session.read_until(picker, start)
+            session.send(b"\x1b[B\n")
+            start = session.read_until(b"> Second entry", start)
+            start = session.read_until(b"Label: Second entry", start)
             start = session.read_until(b"Password: [hidden]", start)
-            start = session.read_until(b"1. Copy password", start)
-            start = self.exchange(session, [(menu, b"1")], start)
-            start = session.read_until(b"Password copied to the clipboard.", start)
-            start = self.exchange(session, [(menu, b"0"), (menu, b"1")], start)
-            start = session.read_until(b"Vault entries", start)
-            start = session.read_until(menu, start)
+            start = self.exchange(session, [
+                (menu, b"1"),
+                (b"Password copied to the clipboard.", None),
+                (menu, b"2"), (b"Username (optional): ", b"Updated username"),
+                (b"Password (hidden): ", b""), (b"URL (optional): ", b""),
+                (b"Notes (optional, hidden): ", b""),
+                (b"Username: Updated username", None),
+                (menu, b"3"), (menu, b"0"), (menu, b"3"), (menu, b"1"),
+                (b"Entry deleted.", None), (b"> Saved entry", None),
+                (picker, None),
+            ], start)
             session.send(b"\x1b")
             self.exchange(session, [(menu, b"0")], start)
             session.finish_command(0, (master, password, unsaved, b"partial setup"))
@@ -227,8 +236,7 @@ class TerminalTests(unittest.TestCase):
             self.assertIn(b"\x1b[?1049l", session.output)
             self.assertGreaterEqual(session.output.count(b"\x1b[2J\x1b[H"), 8)
             self.assertEqual((Path(directory) / "clipboard").read_bytes(), password)
-            self.assertIn(b"Vault entries\r\n\r\nSaved entry\r\n", session.output)
-            self.assertNotIn(b"7. Copy password", session.output)
+            self.assertNotIn(b"3. View entry", session.output)
 
     def test_help_and_invalid_arguments_do_not_prompt(self):
         result = subprocess.run([PM, "help"], input=b"", capture_output=True, timeout=5)

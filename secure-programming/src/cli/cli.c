@@ -437,9 +437,9 @@ static pm_status read_menu(const pm_screen *screen, bool unlocked, pm_prompt opt
                             session_notice notice, char *choice)
 {
     const char *menu = unlocked ?
-        "\n1. List entries    2. Add entry     3. View entry\n"
-        "4. Update entry   5. Delete entry  6. View audit log\n"
-        "7. Log out        0. Quit\n" :
+        "\n1. List entries    2. Add entry\n"
+        "3. View audit log  4. Log out\n"
+        "0. Quit\n" :
         "\n1. Log in        0. Quit\n";
     if (!draw_page(screen, unlocked ? "Password Manager" : "Vault locked", notice) ||
         fputs(menu, stdout) == EOF) {
@@ -448,26 +448,18 @@ static pm_status read_menu(const pm_screen *screen, bool unlocked, pm_prompt opt
     return read_choice(options, choice);
 }
 
-static pm_status view_session_page(const pm_screen *screen, const char *title,
-                                    const pm_request *action, const pm_vault_session *session,
-                                    pm_prompt options)
+static pm_status view_audit_log(const pm_screen *screen, const char *vault_path, pm_prompt options)
 {
-    const bool entry_view = action->command == PM_COMMAND_GET;
     session_notice notice = {0};
     for (;;) {
-        if (pm_clock_expired(options.deadline_ms)) {
-            return PM_SESSION_EXPIRED;
-        }
-        if (!draw_page(screen, title, notice)) {
+        if (!draw_page(screen, "Audit log", notice)) {
             return PM_ERROR;
         }
-        pm_status status = action->command == PM_COMMAND_SESSION ?
-            pm_audit_show_recent(action->vault_path, options.deadline_ms) : run_vault_command(action, session);
+        pm_status status = pm_audit_show_recent(vault_path, options.deadline_ms);
         if (status != PM_OK) {
             return status;
         }
-        const char *footer = entry_view ? "\n1. Copy password   0. Back\n" : "\n0. Back\n";
-        if (fputs(footer, stdout) == EOF) {
+        if (fputs("\n0. Back\n", stdout) == EOF) {
             return PM_ERROR;
         }
         char choice;
@@ -475,18 +467,184 @@ static pm_status view_session_page(const pm_screen *screen, const char *title,
         if (status != PM_OK || choice == '0') {
             return status;
         }
-        if (entry_view && choice == '1') {
-            pm_request copy = *action;
-            copy.command = PM_COMMAND_COPY;
-            status = run_vault_command(&copy, session);
-            if (status == PM_SESSION_EXPIRED || status == PM_VAULT_ERROR) {
-                return status;
+        notice.message = "Choose 0 to go back.\n";
+    }
+}
+
+typedef struct {
+    char text[PM_LABEL_MAX + 1U];
+} entry_name;
+
+typedef struct {
+    const pm_screen *screen;
+    const entry_name *names;
+    size_t count;
+    session_notice notice;
+} entry_list;
+
+static bool draw_entry_list(size_t cursor, void *context)
+{
+    const entry_list *list = context;
+    if (!draw_page(list->screen, "Vault entries", list->notice)) {
+        return false;
+    }
+    if (list->count == 0) {
+        return fputs("Vault has no entries.\n\n0. Back\n", stdout) != EOF;
+    }
+
+    enum { PAGE_SIZE = 8 };
+    const size_t first = cursor / PAGE_SIZE * PAGE_SIZE;
+    const size_t end = list->count - first > PAGE_SIZE ? first + PAGE_SIZE : list->count;
+    for (size_t i = first; i < end; ++i) {
+        const char *label = list->names[i].text;
+        if (fputs(i == cursor ? "> " : "  ", stdout) == EOF ||
+            !pm_text_write_escaped(stdout, label, strlen(label)) || fputc('\n', stdout) == EOF) {
+            return false;
+        }
+    }
+    if (list->count > PAGE_SIZE && fprintf(stdout, "\n%zu of %zu entries\n", cursor + 1U, list->count) < 0) {
+        return false;
+    }
+    return fputs("\nUp/Down to select, Enter to view, 0. Back\n", stdout) != EOF;
+}
+
+static pm_status select_entry(const pm_screen *screen, const pm_vault_session *session,
+                               uint64_t deadline_ms, session_notice notice, size_t *cursor, char *label)
+{
+    pm_vault *vault;
+    pm_status status = pm_vault_session_open(session, PM_VAULT_READ, &vault);
+    if (status != PM_OK) {
+        return status;
+    }
+    size_t count;
+    const pm_record *entries = pm_vault_entries(vault, &count);
+    entry_name *names = count == 0 ? NULL : pm_crypto_alloc(count * sizeof *names);
+    if (names == NULL && count != 0) {
+        pm_vault_close(vault);
+        return PM_ERROR;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const pm_record_field name = entries[i].fields[PM_FIELD_LABEL];
+        memcpy(names[i].text, name.text, name.bytes);
+        names[i].text[name.bytes] = '\0';
+    }
+    pm_vault_close(vault);
+
+    if (*cursor >= count) {
+        *cursor = count > 0 ? count - 1U : 0;
+    }
+    entry_list list = {screen, names, count, notice};
+    status = pm_platform_select(count, cursor, deadline_ms, draw_entry_list, &list);
+    if (status == PM_OK) {
+        const char *name = names[*cursor].text;
+        memcpy(label, name, strlen(name) + 1U);
+    }
+    pm_crypto_free(names);
+    return status;
+}
+
+static pm_status confirm_delete(const pm_screen *screen, const char *label, pm_prompt options,
+                                 bool *confirmed)
+{
+    if (!draw_page(screen, "Delete entry", (session_notice){0}) ||
+        !pm_cli_write_field(stdout, PM_FIELD_LABEL, label, strlen(label)) ||
+        fputs("\n1. Delete entry   0. Back\n", stdout) == EOF) {
+        return PM_ERROR;
+    }
+    char choice;
+    const pm_status status = read_choice(options, &choice);
+    *confirmed = status == PM_OK && choice == '1';
+    return status;
+}
+
+static pm_status view_entry_details(const pm_screen *screen, const pm_request *request,
+                                     const pm_vault_session *session, const char *label,
+                                     pm_prompt options, session_notice *list_notice)
+{
+    session_notice notice = {0};
+    pm_request action = *request;
+    action.label = label;
+    for (;;) {
+        if (!draw_page(screen, "Entry details", notice)) {
+            return PM_ERROR;
+        }
+        action.command = PM_COMMAND_GET;
+        pm_status status = run_vault_command(&action, session);
+        if (status != PM_OK) {
+            return status;
+        }
+        if (fputs("\n1. Copy password   2. Update entry   3. Delete entry\n0. Back\n", stdout) == EOF) {
+            return PM_ERROR;
+        }
+        char choice;
+        status = read_choice(options, &choice);
+        if (status != PM_OK || choice == '0') {
+            return status;
+        }
+        notice = (session_notice){0};
+        switch (choice) {
+            case '1':
+                action.command = PM_COMMAND_COPY;
+                break;
+            case '2': {
+                const session_notice hint = {.message = "Press Escape to return to the main menu.\n"};
+                if (!draw_page(screen, "Update entry", hint) || fflush(stdout) != 0) {
+                    return PM_ERROR;
+                }
+                action.command = PM_COMMAND_UPDATE;
+                break;
             }
-            notice = (session_notice){.error = status, .command = PM_COMMAND_COPY,
-                .message = status == PM_OK ? "Password copied to the clipboard.\n" : NULL};
-        } else {
-            notice = (session_notice){.message = entry_view ? "Choose 1 to copy or 0 to go back.\n" :
-                                                               "Choose 0 to go back.\n"};
+            case '3': {
+                bool confirmed;
+                status = confirm_delete(screen, label, options, &confirmed);
+                if (status != PM_OK) {
+                    return status;
+                }
+                if (!confirmed) {
+                    continue;
+                }
+                action.command = PM_COMMAND_DELETE;
+                break;
+            }
+            default:
+                notice.message = "Choose an option from 0 to 3.\n";
+                continue;
+        }
+
+        status = run_vault_command(&action, session);
+        if (status == PM_BACK || status == PM_INTERRUPTED || status == PM_SESSION_EXPIRED ||
+            status == PM_VAULT_ERROR || status == PM_ENTRY_ERROR) {
+            return status;
+        }
+        if (status == PM_OK && action.command == PM_COMMAND_DELETE) {
+            list_notice->message = changes[PM_COMMAND_DELETE].message;
+            return PM_OK;
+        }
+        notice = (session_notice){.error = status, .command = action.command};
+        if (status == PM_OK) {
+            notice.message = action.command == PM_COMMAND_COPY ? "Password copied to the clipboard.\n" :
+                                                                changes[PM_COMMAND_UPDATE].message;
+        }
+    }
+}
+
+static pm_status browse_entries(const pm_screen *screen, const pm_request *request,
+                                 const pm_vault_session *session, pm_prompt options)
+{
+    size_t cursor = 0;
+    session_notice notice = {0};
+    for (;;) {
+        char label[PM_LABEL_MAX + 1U];
+        pm_status status = select_entry(screen, session, options.deadline_ms, notice, &cursor, label);
+        notice = (session_notice){0};
+        if (status == PM_OK) {
+            status = view_entry_details(screen, request, session, label, options, &notice);
+        }
+        pm_crypto_wipe(label, sizeof label);
+        if (status == PM_ENTRY_ERROR) {
+            notice = (session_notice){.error = status, .command = PM_COMMAND_GET};
+        } else if (status != PM_OK) {
+            return status;
         }
     }
 }
@@ -494,55 +652,30 @@ static pm_status view_session_page(const pm_screen *screen, const char *title,
 static pm_status run_session_action(const pm_screen *screen, const pm_request *request,
                                      const pm_vault_session *session, char choice, session_notice *notice)
 {
-    static const struct {
-        pm_command command;
-        const char *title;
-        bool needs_label;
-        bool view;
-    } actions[] = {
-        {PM_COMMAND_LIST, "Vault entries", false, true},
-        {PM_COMMAND_ADD, "Add entry", false, false},
-        {PM_COMMAND_GET, "Entry details", true, true},
-        {PM_COMMAND_UPDATE, "Update entry", true, false},
-        {PM_COMMAND_DELETE, "Delete entry", true, false},
-        {PM_COMMAND_SESSION, "Audit log", false, true}
-    };
-    if (choice < '1' || choice > '6') {
-        notice->message = "Choose an option from 0 to 7.\n";
-        return PM_OK;
-    }
-    const size_t index = (size_t)(choice - '1');
     const pm_prompt options = {pm_vault_session_deadline(session), true};
-    pm_request action = *request;
-    action.command = actions[index].command;
-    notice->command = action.command;
-    if (actions[index].view && !actions[index].needs_label) {
-        return view_session_page(screen, actions[index].title, &action, session, options);
-    }
-
-    const session_notice hint = {.message = "Press Escape to return to the main menu.\n"};
-    if (!draw_page(screen, actions[index].title, hint) || fflush(stdout) != 0) {
-        return PM_ERROR;
-    }
-    char label[PM_LABEL_MAX + 1U];
-    if (actions[index].needs_label) {
-        size_t length;
-        const pm_status status = read_validated("Entry label: ", false, 1, PM_INPUT_ERROR,
-                                                PM_LABEL_MAX, label, sizeof label, &length, options);
-        if (status != PM_OK) {
+    switch (choice) {
+        case '1':
+            return browse_entries(screen, request, session, options);
+        case '2': {
+            const session_notice hint = {.message = "Press Escape to return to the main menu.\n"};
+            if (!draw_page(screen, "Add entry", hint) || fflush(stdout) != 0) {
+                return PM_ERROR;
+            }
+            pm_request action = *request;
+            action.command = PM_COMMAND_ADD;
+            notice->command = action.command;
+            const pm_status status = run_vault_command(&action, session);
+            if (status == PM_OK) {
+                notice->message = changes[action.command].message;
+            }
             return status;
         }
-        action.label = label;
+        case '3':
+            return view_audit_log(screen, request->vault_path, options);
+        default:
+            notice->message = "Choose an option from 0 to 4.\n";
+            return PM_OK;
     }
-    if (actions[index].view) {
-        return view_session_page(screen, actions[index].title, &action, session, options);
-    }
-
-    const pm_status status = run_vault_command(&action, session);
-    if (status == PM_OK) {
-        notice->message = changes[action.command].message;
-    }
-    return status;
 }
 
 static pm_status run_session(const pm_request *request)
@@ -590,7 +723,7 @@ static pm_status run_session(const pm_request *request)
                 }
                 continue;
             }
-            if (choice == '7') {
+            if (choice == '4') {
                 end_session(&session, request->vault_path, PM_OK);
                 continue;
             }

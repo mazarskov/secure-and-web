@@ -118,12 +118,20 @@ read_result pm_terminal_read_byte(terminal *state, unsigned char *byte, int wait
             return READ_ERROR;
         }
         if (count == 0 || record.EventType != KEY_EVENT ||
-            !record.Event.KeyEvent.bKeyDown ||
-            record.Event.KeyEvent.uChar.UnicodeChar == 0) {
+            !record.Event.KeyEvent.bKeyDown) {
             pm_crypto_wipe(&record, sizeof record);
             return READ_AGAIN;
         }
+        const WORD key = record.Event.KeyEvent.wVirtualKeyCode;
+        if (key == VK_UP || key == VK_DOWN) {
+            pm_crypto_wipe(&record, sizeof record);
+            return key == VK_UP ? READ_UP : READ_DOWN;
+        }
         character = record.Event.KeyEvent.uChar.UnicodeChar;
+        if (character == 0) {
+            pm_crypto_wipe(&record, sizeof record);
+            return READ_AGAIN;
+        }
         state->repeats = record.Event.KeyEvent.wRepeatCount > 0 ?
             (WORD)(record.Event.KeyEvent.wRepeatCount - 1) : 0;
         if (state->repeats > 0) {

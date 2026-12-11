@@ -26,6 +26,12 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
                                 char *buffer, size_t capacity, size_t *length,
                                 pm_prompt options);
 
+/* Render the highlighted entry on movement. Enter accepts the selection;
+ * Escape and 0 return PM_BACK. An empty list can only be left. */
+typedef bool (*pm_selection_render)(size_t cursor, void *context);
+pm_status pm_platform_select(size_t count, size_t *cursor, uint64_t deadline_ms,
+                             pm_selection_render render, void *context);
+
 /* Use the alternate screen on terminals that support it. Redirected output
  * and basic terminals keep their ordinary text output. */
 bool pm_platform_screen_begin(pm_screen *screen);

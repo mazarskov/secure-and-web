@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 typedef enum {
-    READ_BYTE, READ_AGAIN, READ_ERROR, READ_CANCEL
+    READ_BYTE, READ_AGAIN, READ_ERROR, READ_CANCEL, READ_UP, READ_DOWN
 } read_result;
 
 #ifdef _WIN32

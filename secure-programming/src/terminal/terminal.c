@@ -38,7 +38,7 @@ void pm_platform_screen_end(pm_screen *screen)
 
 #ifndef _WIN32
 /* On POSIX, arrows and other special keys arrive as Escape-prefixed bytes. */
-static pm_status read_escape(terminal *state, uint64_t deadline_ms)
+static pm_status read_escape(terminal *state, uint64_t deadline_ms, read_result *key)
 {
     unsigned char byte = 0;
     pm_status status = PM_BACK;
@@ -50,6 +50,13 @@ static pm_status read_escape(terminal *state, uint64_t deadline_ms)
             result = pm_terminal_read_byte(state, &byte, 40);
             if (result != READ_BYTE || (byte >= 0x40U && byte <= 0x7eU)) {
                 break;
+            }
+        }
+        if (key != NULL && result == READ_BYTE) {
+            if (byte == 'A') {
+                *key = READ_UP;
+            } else if (byte == 'B') {
+                *key = READ_DOWN;
             }
         }
     }
@@ -127,7 +134,7 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
             break;
         }
         const read_result result = pm_terminal_read_byte(&state, &byte, 100);
-        if (result == READ_AGAIN) {
+        if (result == READ_AGAIN || result == READ_UP || result == READ_DOWN) {
             continue;
         }
         if (result == READ_ERROR || result == READ_CANCEL) {
@@ -138,7 +145,7 @@ pm_status pm_platform_read_line(const char *prompt, bool hidden,
 #ifdef _WIN32
             status = PM_BACK;
 #else
-            status = read_escape(&state, deadline_ms);
+            status = read_escape(&state, deadline_ms, NULL);
             if (status == PM_OK) {
                 continue;
             }
@@ -209,4 +216,63 @@ cleanup:
         *length = used;
     }
     return status;
+}
+
+pm_status pm_platform_select(size_t count, size_t *cursor, uint64_t deadline_ms,
+                             pm_selection_render render, void *context)
+{
+    terminal state = {0};
+    pm_status status = PM_ERROR;
+    unsigned char byte = 0;
+    if (!pm_clock_expired(deadline_ms) && pm_terminal_begin(&state)) {
+        bool redraw = true;
+        while (!pm_clock_expired(deadline_ms)) {
+            if (redraw && (!render(*cursor, context) || fflush(stdout) == EOF)) {
+                break;
+            }
+            redraw = false;
+
+            read_result key = pm_terminal_read_byte(&state, &byte, 100);
+            if (key == READ_CANCEL || (key == READ_BYTE && (byte == 3U || byte == 26U))) {
+                status = PM_INTERRUPTED;
+                break;
+            }
+            if (key == READ_ERROR) {
+                break;
+            }
+            if (key == READ_BYTE && (byte == '0' || byte == 4U)) {
+                status = PM_BACK;
+                break;
+            }
+            if (key == READ_BYTE && (byte == '\r' || byte == '\n') && count > 0) {
+                status = PM_OK;
+                break;
+            }
+            if (key == READ_BYTE && byte == 27U) {
+#ifdef _WIN32
+                status = PM_BACK;
+#else
+                key = READ_AGAIN;
+                status = read_escape(&state, deadline_ms, &key);
+#endif
+                if (status != PM_OK) {
+                    break;
+                }
+                status = PM_ERROR;
+            }
+            pm_crypto_wipe(&byte, sizeof byte);
+            if (key == READ_UP && *cursor > 0) {
+                --*cursor;
+                redraw = true;
+            } else if (key == READ_DOWN && count > 0 && *cursor < count - 1U) {
+                ++*cursor;
+                redraw = true;
+            }
+        }
+    }
+    pm_crypto_wipe(&byte, sizeof byte);
+    if (pm_clock_expired(deadline_ms)) {
+        status = PM_SESSION_EXPIRED;
+    }
+    return pm_terminal_end(&state) ? status : PM_ERROR;
 }
